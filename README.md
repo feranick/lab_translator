@@ -10,9 +10,9 @@ labt is a Python package (`lab_translator`), a Node client and the client's inst
 translator: each translator describes itself (names, port, folders, limits, kinds, lock, MCP server, what its
 session window shows) and pins one labt version; the translator's installer bundles labt like any dependency.
 
-**Status** (2026.12.09.3): `web` (the HTTP safeguards), `tls` (the PC's names, the certificate, its fingerprint,
+**Status** (2026.12.09.4): `web` (the HTTP safeguards), `tls` (the PC's names, the certificate, its fingerprint,
 the firewall rule), `codes` (one-time codes), `instrument` and `facility` (modes, policy, limits, usage), `netpanel`
-and `sessions` (pairing, the token, /mcp with the translator's own tools). Next: the session window, `labt-client` (Python and Node) and its installers, the admin page, CI. The design, the decisions and
+and `sessions` (pairing, the token, /mcp with the translator's own tools), `sessionui` (the session window). Next: `labt-client` (Python and Node) and its installers, the admin page, CI. The design, the decisions and
 the migration plan: [planning.md](planning.md).
 
 | Module | What |
@@ -23,6 +23,7 @@ the migration plan: [planning.md](planning.md).
 | `facility` | `Facility(INSTRUMENT)`: the facility folder and `live\`, the three modes, the policy (checked against the instrument's own maxima, cached with failed reads never cached, saved by an elevated Administrator only, logged, protected), effective limits and the profile they make, the kinds allowed, refusals in the policy's words, `status` for the LLM, the usage log, CSV and known accounts, `admin init`, the ACL plan |
 | `netpanel` | the HTTPS server on the session port: TLS 1.2+, the handshake in each connection's thread, exclusive bind, the Host checked against the PC's names; POST /mcp to the session; the optional browser panel (a one-time link sets a 12 h cookie; STOP and Yes/No); `web.json`; `panel_access` |
 | `sessions` | `Session(facility)`: refusals (not allowed, another account's session or request), the line (address, code, fingerprint), `pair` (token: hash kept, one chat at a time, a bad one 401), /mcp (initialize, tools/list, tools/call; only `pair` and study_format before pairing), the translator's tools through `MCPTools` (its own MCP server, 1.x or 2.x, limited to the user tools) or `FunctionTools`; the end (window, admin's `session_end.json` for this session's id, longest session held by the account's request then 30 min of grace, a log-off cleared at the next look), `check_request`, the usage line summing the translator's columns; `run_console` |
+| `sessionui` | the session window (ls6t's layout from its field tests, as phnt has it): whose session and until when; the line with Copy, New code, the code's time left and a QR code; paired or not; where labt-client comes from; the instrument now (the translator's rows and warnings) and the request with Yes (after 3 s) and No on the left; STOP, large, red, at once, grey when idle; End session (asks); Always on top (ticked by default, kept); lock the screen, do not log off. `texts()` is what it shows, tested without a display |
 | `codes` | one-time codes: 8 characters without look-alikes, 5 minutes, one use, 5 wrong tries; only the hash kept; in the process or in a file shared between processes |
 
 Development: `pip install -e ".[test]"`, `pytest`. Python 3.10 or later.

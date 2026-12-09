@@ -46,6 +46,7 @@ class Instrument:
     kinds: tuple = ()                           # every study kind
     default_kinds: tuple = ()                   # what the policy's defaults allow at first
     port: int = 8643                            # the session's HTTPS port
+    version: str = ""                           # the translator's own version (shown with labt's)
     # optional
     profile_checked: Callable[[], tuple] | None = None   # -> (profile, read well): a check against a bad read is not cached
     profile_path: Callable[[], Path | None] | None = None
