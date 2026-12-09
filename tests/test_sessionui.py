@@ -68,3 +68,9 @@ def test_the_window_opens_and_closes(s, monkeypatch):      # pragma: no cover - 
     t = threading.Timer(1.5, lambda: s.end("test window"))
     t.start()
     assert sessionui.main(s, None) == 0
+
+
+def test_the_hint_names_this_instruments_entry():
+    """2026-12-09: the Phenom's extension was installed for the DSX: the window names the instrument's own."""
+    h = sessionui.client_hint("dsxt")
+    assert "labt-client-dsxt.mcpb" in h and "--name dsxt" in h and "phnt" not in h

@@ -207,6 +207,19 @@ function pinKey(address) {
   } catch (e) { return String(address || '').trim().toLowerCase(); }
 }
 
+// an instrument's entry pairs only with that instrument (2026-12-09: a Phenom entry paired with the DSX)
+function sameInstrument(entry, tool) {
+  entry = String(entry).toLowerCase(); tool = String(tool).toLowerCase();
+  return entry === tool || entry.startsWith(tool + '-');
+}
+
+function wrongInstrument(entry, inst) {
+  const t = inst.tool;
+  return `this is labt-client's ${entry} entry, and the line is for ${inst.title || t} (${t}): the code was NOT sent. ` +
+    `Use labt-client's ${t} entry: in Claude desktop the extension labt-client-${t}.mcpb; in other chat apps ` +
+    `\`labt-client install --name ${t}\` (both from ${RELEASE})`;
+}
+
 class Unreachable extends Error {
   constructor(message, cause) { super(message); this.cause = cause; }
   get dns() { return !!this.cause && ['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL'].includes(this.cause.code); }
@@ -388,9 +401,27 @@ class Client {
     return LOCAL_TOOLS.concat(remote.length ? remote : knownTools());
   }
 
+  async whichInstrument(address, fingerprint) {
+    // the session's instrument, asked before any code is sent (initialize needs none); {} when it does not say
+    const [, body] = await this.rpc(address, 'initialize', { protocolVersion: '2025-06-18' }, null, fingerprint);
+    const info = (body && body.result && body.result.serverInfo) || {};
+    const name = String(info.name || '');
+    return name.endsWith('-session') ? { tool: name.slice(0, -'-session'.length), title: info.title } : {};
+  }
+
   async pair(address, code, fingerprint) {
     if (hex(fingerprint).length < 16) {
       return { ok: false, error: 'the fingerprint is the third part of the line: 16 hex digits' };
+    }
+    if (INSTANCE) {
+      let inst;
+      try {
+        inst = await this.whichInstrument(address, fingerprint);
+      } catch (e) {
+        if (e instanceof Unreachable || e instanceof Mismatch) return { ok: false, error: e.message };
+        throw e;
+      }
+      if (inst.tool && !sameInstrument(INSTANCE, inst.tool)) return { ok: false, error: wrongInstrument(INSTANCE, inst) };
     }
     let st; let body;
     try {
@@ -416,6 +447,9 @@ class Client {
     if (out.ok && Number.isInteger(out.protocol) && out.protocol > LABT_PROTOCOL) {
       return { ok: false, error: `the instrument's session speaks a newer labt (protocol ${out.protocol}; this client ` +
         `${LABT_PROTOCOL}): update labt-client from ${RELEASE}` };
+    }
+    if (out && out.ok && INSTANCE && out.tool && !sameInstrument(INSTANCE, out.tool)) {
+      return { ok: false, error: wrongInstrument(INSTANCE, { tool: out.tool, title: out.instrument_name }) };
     }
     if (out && out.ok && out.token) {
       this.state = { address: String(address).toLowerCase(), token: out.token, user: out.user, tool: out.tool,

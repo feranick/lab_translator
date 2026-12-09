@@ -72,6 +72,15 @@ def test_a_wrong_fingerprint_sends_nothing(env, sess):
     assert sess.codes._read().get("wrong", 0) == 0
 
 
+def test_another_instruments_entry_refuses_before_the_code(env, sess):
+    addr, code, fp = parts(sess)
+    out = talk(env, [rpc(1, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": code,
+                                                                        "fingerprint": fp}})], name="phnt")
+    r = result_json(out[1][0])
+    assert not r["ok"] and "the code was NOT sent" in r["error"] and "labt-client-fake.mcpb" in r["error"]
+    assert not sess.token_hash and sess.codes.state()["live"]
+
+
 def test_check_from_a_terminal(env, sess):
     p = subprocess.run([NODE, str(JS), "check", parts(sess)[0]], capture_output=True, text=True, env=env, timeout=30)
     r = json.loads(p.stdout)

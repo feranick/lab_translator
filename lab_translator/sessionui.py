@@ -23,9 +23,16 @@ from . import __version__, store
 from .sessions import END_ANSWER_S, Refused, Session, _hm
 
 RELEASES = "https://github.com/feranick/lab_translator/releases/latest"
-CLIENT_HINT = (f"First time? Your chat needs labt-client, once for every instrument: {RELEASES} (Claude desktop: "
-               "labt-client.mcpb; other chat apps: labt-client-setup.exe on Windows, install-labt-client.sh on a Mac "
-               "or Linux). The user's guide says how.")
+
+
+def client_hint(tool: str) -> str:
+    """Where labt-client comes from, naming this instrument's own entry (2026-12-09: the Phenom's extension was taken
+    for the DSX's)."""
+    return (f"First time? Your chat needs labt-client's {tool} entry, once: {RELEASES} (Claude desktop: "
+            f"labt-client-{tool}.mcpb; other chat apps: labt-client-setup.exe on Windows with this instrument ticked, "
+            f"install-labt-client.sh --name {tool} on a Mac or Linux). The user's guide says how.")
+
+
 YES_DELAY_S = 3.0
 MESSAGE_S = 15.0
 STOP_RED, STOP_IDLE = "#c62828", "#b9b9b9"
@@ -165,7 +172,7 @@ def main(s_or_factory, panel, close_extra=None) -> int:
     qr.pack(anchor="w", pady=4)
     paired = tk.Label(box, anchor="w")
     paired.pack(fill="x")
-    tk.Label(box, text=CLIENT_HINT, anchor="w", fg="#777", wraplength=620, justify="left").pack(fill="x")
+    tk.Label(box, text=client_hint(s.inst.tool), anchor="w", fg="#777", wraplength=620, justify="left").pack(fill="x")
     reach = tk.Label(root, anchor="w", fg="#b00020", wraplength=620, justify="left")
     reach.pack(fill="x", padx=14)
 

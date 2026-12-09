@@ -166,6 +166,19 @@ def known_tools() -> list:
 
 
 # ---------------------------------------------------------------- addresses and messages
+def _same_instrument(entry: str, tool: str) -> bool:
+    """An entry --name phnt (or phnt-pure: a second entry for the same kind of instrument) and a session's tool."""
+    entry, tool = str(entry).lower(), str(tool).lower()
+    return entry == tool or entry.startswith(tool + "-")
+
+
+def wrong_instrument(entry: str, inst: dict) -> str:
+    t = inst.get("tool")
+    return (f"this is labt-client's {entry} entry, and the line is for {inst.get('title') or t} ({t}): the code was "
+            f"NOT sent. Use labt-client's {t} entry: in Claude desktop the extension labt-client-{t}.mcpb; in other "
+            f"chat apps `labt-client install --name {t}` (both from {RELEASE})")
+
+
 class Unreachable(Exception):
     pass
 
@@ -359,9 +372,24 @@ class Client:
             self.state = keep
             _save("session.json", keep)
 
+    def which_instrument(self, address: str, fingerprint: str) -> dict:
+        """The session's instrument ({tool, title}), asked before any code is sent (initialize needs none); {} when
+        it does not say (a session older than labt)."""
+        st, body = self._rpc(address, "initialize", {"protocolVersion": "2025-06-18"}, None, expect_fp=fingerprint)
+        info = ((body or {}).get("result") or {}).get("serverInfo") or {}
+        name = str(info.get("name") or "")
+        return {"tool": name[:-len("-session")], "title": info.get("title")} if name.endswith("-session") else {}
+
     def pair(self, address: str, code: str, fingerprint: str) -> dict:
         if len(_hex(fingerprint)) < 16:
             return {"ok": False, "error": "the fingerprint is the third part of the line: 16 hex digits"}
+        if NAME:                    # an instrument's entry pairs only with that instrument (2026-12-09: a Phenom
+            try:                    # entry paired with the DSX and showed the Phenom's tools)
+                inst = self.which_instrument(address, fingerprint)
+            except (Unreachable, Mismatch) as exc:
+                return {"ok": False, "error": str(exc)}
+            if inst and not _same_instrument(NAME, inst["tool"]):
+                return {"ok": False, "error": wrong_instrument(NAME, inst)}
         try:
             st, body = self._rpc(address, "tools/call", {"name": "pair", "arguments": {"code": code}}, None,
                                  expect_fp=fingerprint)
@@ -381,6 +409,8 @@ class Client:
         if out.get("ok") and isinstance(proto, int) and proto > LABT_PROTOCOL:
             return {"ok": False, "error": f"the instrument's session speaks a newer labt (protocol {proto}; this client "
                                           f"{LABT_PROTOCOL}): update labt-client from {RELEASE}"}
+        if out.get("ok") and NAME and out.get("tool") and not _same_instrument(NAME, out["tool"]):
+            return {"ok": False, "error": wrong_instrument(NAME, {"tool": out["tool"], "title": out.get("instrument_name")})}
         if out.get("ok") and out.get("token"):
             with self._lk:
                 self.state = {"address": address.lower(), "token": out.pop("token"), "user": out.get("user"),

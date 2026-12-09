@@ -46,6 +46,17 @@ def test_a_wrong_fingerprint_sends_nothing(home, sess):
     assert sess.codes.state()["live"] and sess.codes._read().get("wrong", 0) == 0     # nothing reached the PC
 
 
+def test_another_instruments_entry_refuses_before_the_code(home, sess, monkeypatch):
+    """2026-12-09: the Phenom's extension paired with the DSX's session (and showed the Phenom's tools)."""
+    monkeypatch.setattr(C, "NAME", "phnt")
+    addr, code, fp = parts(sess)
+    out = C.Client().pair(addr, code, fp)
+    assert not out["ok"] and "the code was NOT sent" in out["error"] and "labt-client-fake.mcpb" in out["error"]
+    assert sess.codes.state()["live"] and not sess.token_hash                  # the code still unused
+    monkeypatch.setattr(C, "NAME", "fake-2")                                    # a second entry for the same kind
+    assert C.Client().pair(addr, code, fp)["ok"]
+
+
 def test_check_connection(home, sess):
     r = C.Client().check(parts(sess)[0])
     assert r["ok"] and r["wrong_fingerprint_refused"] and r["fingerprint"] == parts(sess)[2]
