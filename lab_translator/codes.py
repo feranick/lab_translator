@@ -55,11 +55,9 @@ class Codes:
     def _read(self) -> dict:
         if self.path is None:
             return dict(self._mem)
-        try:
-            d = json.loads(self.path.read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        from .store import read_json                  # a busy file (Windows, being replaced) is read again
+        d = read_json(self.path)
+        return d if isinstance(d, dict) else {}
 
     def _write(self, d: dict) -> None:
         if self.path is None:

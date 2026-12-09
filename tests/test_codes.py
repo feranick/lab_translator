@@ -66,3 +66,21 @@ def test_stale_lock_is_taken(tmp_path):
 def test_shown_and_reasons():
     assert codes.shown("K7QM3XRA") == "K7QM-3XRA"
     assert set(codes.REASONS) == {"none", "used", "void", "expired", "wrong"}
+
+
+def test_a_busy_file_is_read_again_not_taken_for_missing(tmp_path, monkeypatch):
+    """Windows refuses a read while the file is being replaced: read_json tries again (labt CI, 2026-12-09)."""
+    import builtins
+    from lab_translator import store
+    f = tmp_path / "s.json"
+    store.write_json(f, {"pid": 1})
+    real, calls = builtins.open, {"n": 0}
+
+    def busy_twice(path, *a, **k):
+        if str(path) == str(f) and calls["n"] < 2:
+            calls["n"] += 1
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real(path, *a, **k)
+    monkeypatch.setattr(builtins, "open", busy_twice)
+    assert store.read_json(f) == {"pid": 1} and calls["n"] == 2
+    assert store.read_json(tmp_path / "missing.json") == {}

@@ -6,13 +6,23 @@ import os
 from pathlib import Path
 
 
-def read_json(path, default=None):
-    """The file's JSON, or `default` ({} when not given) when it is missing or unreadable."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {} if default is None else default
+def read_json(path, default=None, busy_s: float = 1.0):
+    """The file's JSON, or `default` ({} when not given) when it is missing or unreadable. Windows refuses a read
+    while the file is being replaced (PermissionError, a sharing violation): that is not "missing", so the read is
+    tried again for up to busy_s (labt's CI on Windows, 2026-12-09: a second session read the first one's record as
+    missing while the first rewrote it, and started)."""
+    import time
+    end = time.monotonic() + busy_s
+    while True:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except PermissionError:
+            if time.monotonic() >= end:
+                return {} if default is None else default
+            time.sleep(0.02)
+        except (OSError, ValueError):
+            return {} if default is None else default
 
 
 def write_json(path, obj, mode: int | None = None) -> None:
