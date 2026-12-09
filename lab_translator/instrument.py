@@ -53,7 +53,16 @@ class Instrument:
     kind_errors: Callable | None = None         # (name, study, allowed kinds, user) -> [errors] or None (labt's rule)
     live_names: tuple = ()                      # files that change while the instrument runs: in live\
     init_skip: tuple = ()                       # not copied from an account's folder by `admin init`
-    usage_columns: tuple = ()                   # extra CSV columns of the usage lines (phnt: beam_on_s)
+    usage_columns: tuple = ()                   # extra CSV columns of the usage lines (phnt: beam_on_s); a session's
+                                                # line sums them over its requests
+    # the session (labt.sessions): what it needs of the translator
+    tools: object = None                        # a ToolSet: the translator's own MCP tools for users (sessions.py)
+    instructions: str = ""                      # the MCP server's instructions for the chat's LLM
+    instrument_name: Callable[[], str] | None = None    # the instrument's own name ("DSX10-UZH")
+    lock_holder: Callable[[], dict | None] | None = None  # {request, user, since, pid} of the running request
+    cancel: Callable | None = None              # (request, by) -> STOP, as the translator's cancel
+    reach_check: Callable[[], dict] | None = None   # can this account reach the instrument? {ok, error, note}
+    interrupted: Callable[[], list] | None = None   # this account's requests a log-off cut short
 
     @property
     def header(self) -> str:

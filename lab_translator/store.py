@@ -16,22 +16,29 @@ def read_json(path, default=None):
 
 
 def write_json(path, obj, mode: int | None = None) -> None:
-    """Atomic: a temporary file beside it, then replaced (a reader never sees half a file)."""
+    """Atomic: a unique temporary file beside it (mkstemp: two threads or processes never share one), then replaced
+    (a reader never sees half a file); retried while Windows lets a reader hold the old file for a moment."""
+    import tempfile
+    import time
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    fd = os.open(str(tmp), flags, mode if mode is not None else 0o666)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(obj, f, indent=1, default=str)
-    for _ in range(5):                    # Windows: a reader holding the old file for a moment
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            import time
-            time.sleep(0.05)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, indent=1, default=str)
+        if mode is not None:
+            os.chmod(tmp, mode)
+        for i in range(20):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == 19:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def append_jsonl(path, row: dict) -> None:
