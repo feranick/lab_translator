@@ -121,6 +121,9 @@ single programs and the curl script.
 
 ## 9. The migration, for each translator (the white paper's core, written after step 2)
 
+The white paper is [ADOPTING_LABT.md](ADOPTING_LABT.md) (2026-12-09): the steps below grown into 13, with dsxt's code
+as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
+
 1. Pin labt; write the `Instrument` description (section 3) from the translator's `config`, `profile`, lock and MCP
    server.
 2. Replace the translator's own facility, sessions, sessionui, netpanel, adminpanel, http_util, client(s) and

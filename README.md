@@ -10,11 +10,9 @@ labt is a Python package (`lab_translator`), a Node client and the client's inst
 translator: each translator describes itself (names, port, folders, limits, kinds, lock, MCP server, what its
 session window shows) and pins one labt version; the translator's installer bundles labt like any dependency.
 
-**Status** (2026.12.09.7): `web` (the HTTP safeguards), `tls` (the PC's names, the certificate, its fingerprint,
-the firewall rule), `codes` (one-time codes), `instrument` and `facility` (modes, policy, limits, usage), `netpanel`
-and `sessions` (pairing, the token, /mcp with the translator's own tools), `sessionui` (the session window), `client` and `client/index.js` (labt-client, Python and Node). the client's packages and the release workflow (below), `adminpanel` (the admin page). Next: `lifecycle`, then dsxt
-adopts labt, `labt-client` (Python and Node) and its installers, the admin page, CI. The design, the decisions and
-the migration plan: [planning.md](planning.md).
+**Status** (2026.12.09.13): every module of the plan is built and tested on Linux, macOS and Windows. **dsxt runs on
+labt** (dsxt 2026.12.09.19, pinning labt .12). ls6t and phnt move next, each following the white paper
+[ADOPTING_LABT.md](ADOPTING_LABT.md). The design, the decisions and the record: [planning.md](planning.md).
 
 | Module | What |
 |---|---|
