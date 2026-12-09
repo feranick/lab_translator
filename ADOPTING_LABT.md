@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.3, for labt 2026.12.09.17 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.4, for labt 2026.12.09.17 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -71,7 +71,7 @@ environment variables and test fixtures apply as they change.
 | Field | What | Required |
 |---|---|---|
 | `tool` | `"ls6t"`, `"phnt"`: file names, the header `X-<Tool>`, the exit file `<tool>-exit`, `<tool>-cert.pem` | yes |
-| `title` | `"the Raman"`, `"the SEM"`: in refusals and the window ("... to run the SEM through phnt") | yes |
+| `title` | `"the Raman"`, `"the Phenom"`: in refusals and the window ("... not allowed to run the Phenom through phnt"). Keep the words the translator's refusals already use (rule 2.3) | yes |
 | `prefix` | `"LS6T"`, `"PHNT"`: `<PREFIX>_ACCESS=user` | yes |
 | `home` | `config.home`: this account's folder (single mode; `admin init` copies it; the certificate in single mode) | yes |
 | `facility_dir` | `config.facility_dir`: the facility folder, made or not (None: none on this computer) | yes |
@@ -510,7 +510,7 @@ As of ls6t 2026.12.09.2 (read on 2026-12-09; check against the code when startin
 
 ```python
 INSTRUMENT = Instrument(
-    tool="ls6t", title="the Raman", prefix="LS6T", port=8643, version=__version__,
+    tool="ls6t", title="the Raman", prefix="LS6T",      # title: the words ls6t's refusals already use port=8643, version=__version__,
     home=config.home, facility_dir=config.facility_dir, profile=profile.load, profile_path=config.profile_path,
     limits=[Limit("laser_power_pct_max", "highest filter (laser power)", "%", "max_filter_pct"),
             Limit("acq_s_max", "longest exposure", "s", "max_exposure_s"),
@@ -576,10 +576,10 @@ As of phnt 2026.12.09.6.
 
 ```python
 INSTRUMENT = Instrument(
-    tool="phnt", title="the SEM", prefix="PHNT", port=8773, version=__version__,
+    tool="phnt", title="the Phenom", prefix="PHNT",    # its refusals' words ("... to run the Phenom through phnt") port=8773, version=__version__,
     home=config.home, facility_dir=config.facility_dir, profile=profile.load, profile_path=config.profile_path,
     limits=[Limit("kv_max", "highest kV", "kV", "kv_max", lowers=("kv_max_sensitive",)),
-            Limit("spot_max", "largest spot", "", "spot_max"),
+            Limit("spot_max", "largest spot", "", "spot_max", lowers=("spot_max_sensitive",)),
             Limit("frames_max", "most frames", "", "frames_max", integer=True),
             Limit("image_s_max", "longest image", "s", "image_s_max"),
             Limit("eds_live_s_max", "longest EDS spectrum", "s", "eds_live_s_max"),
@@ -593,13 +593,15 @@ INSTRUMENT = Instrument(
            "eds_grid", "survey", "select", "wake"),
     default_kinds=("navcam", "image", "move", "focus"),
     usage_columns=("beam_on_s",),
-    live_names=(...),                       # its LIVE_NAMES
+    live_names=(..., "point_times.json"),   # its LIVE_NAMES, point_times.json among them
     init_skip=("survey.json",),             # with labt's own INIT_SKIP
     kind_errors=...,                        # if a study inside a survey has its own kind rule
     tools=_LazyTools(), lock_holder=..., cancel=..., reach_check=...)
 ```
 
-From its `LIMITS`, `LIMIT_LABELS` and `INT_LIMITS`; the kV-sensitive special case is `lowers`.
+From its `LIMITS`, `LIMIT_LABELS` and `INT_LIMITS`; the sensitive-sample special cases are `lowers`: `kv_max`
+lowers `kv_max_sensitive` and `spot_max` lowers `spot_max_sensitive`. Corrected from phnt's chat (2026-12-09): the
+title stays "the Phenom", the spot's sensitive twin, and `point_times.json` among the live files.
 
 ### 6.2 Names that change
 

@@ -141,6 +141,13 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | A self-made certificate kept as `cert.pem`, the name of a person's own: never renewed, never checked for the PC's names | phnt `netpanel.ensure_cert` | 2026.12.09.1: `<tool>-cert.pem`; `tls.adopt_self_made` keeps its fingerprint |
 | Session files in the facility folder's root, writable by users | ls6t | 2026.12.09.2: in `live\\` (phnt's), moved by `migrate_live` |
 
+### Corrections from the translators' chats (the white paper's section 5 and 6 were written from their code as read on 2026-12-09)
+
+| From | Correction | In the white paper |
+|---|---|---|
+| ls6t | `admin init` dropped an account's live files; `live_names` as patterns; a session tool's time limit; the pin and labt's installation | v3 (labt .17, code) |
+| phnt | `spot_max` also lowers `spot_max_sensitive`; the title stays "the Phenom" (its refusals' words); `point_times.json` is live | v4 (labt .18, no code) |
+
 ## 10. Decisions (Nicola, 2026-12-09)
 
 1. **One labt-client for every instrument**: yes. Each instrument has a PC of its own (no PC is shared between
