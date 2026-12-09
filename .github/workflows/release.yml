@@ -34,7 +34,7 @@ jobs:
       - name: Tests
         run: |
           python -m pip install -e ".[test,mcp]"
-          python -m pytest -q
+          python -m pytest -q --durations=10 --timeout=300
 
   # the script, the extensions, the wheel, the Linux program; the one-line installer tested from these files
   client-linux:
