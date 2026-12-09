@@ -15,5 +15,5 @@ dsxt (DSX1000). See planning.md.
 
 A translator pins one labt version; labt never imports a translator (it is given an `Instrument` description).
 """
-__version__ = "2026.12.09.5"
+__version__ = "2026.12.09.6"
 PROTOCOL = 1            # the client <-> session wire (pair, the bearer token, /mcp): a change tells either to update

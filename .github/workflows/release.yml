@@ -1,0 +1,210 @@
+# labt: on every tag, the tests on Linux, macOS and Windows (Python and the Node client), then labt-client built in
+# every form and attached to the tag's release with labt's wheel (the translators pin it). Also runs by hand
+# (Actions > release > Run workflow): the files are then kept as artifacts. From phnt's installer.yml client jobs.
+#   .../releases/latest/download/<file> always gives the latest:
+#     labt-client-<tool>.mcpb (Claude desktop, one per instrument), labt-client.mcpb (any instrument),
+#     labt-client-setup.exe (Windows), install-labt-client.sh (macOS, Linux), labt-client.js, labt_client.py,
+#     labt-client-<target>[.exe|.gz] with .sha256, lab_translator-<version>-py3-none-any.whl
+name: release
+
+on:
+  push:
+    tags: ["20*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Tests
+        run: |
+          python -m pip install -e ".[test,mcp]"
+          python -m pytest -q
+
+  # the script, the extensions, the wheel, the Linux program; the one-line installer tested from these files
+  client-linux:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build
+        run: |
+          python installer/build_client.py
+          python installer/build_client_exe.py --target linux-x64
+          python -m pip wheel . --no-deps -w dist
+          cp lab_translator/client.py dist/labt_client.py
+          cp installer/install-labt-client.sh dist/
+      - name: Test the program and the one-line installer
+        run: |
+          dist/labt-client-linux-x64 --version
+          printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | dist/labt-client-linux-x64 --name dsxt | grep -q '"name":"labt-client-dsxt"'
+          python dist/labt_client.py --version
+          mkdir rel && cp dist/labt-client-linux-x64.gz dist/labt-client-linux-x64.sha256 rel/
+          h=$(mktemp -d); mkdir -p "$h/.gemini" && echo '{"mcpServers": {}}' > "$h/.gemini/settings.json"
+          HOME="$h" LABT_CLIENT_BASE="file://$PWD/rel" sh installer/install-labt-client.sh --name dsxt --name phnt
+          grep -q '"dsxt"' "$h/.gemini/settings.json" && grep -q '"phnt"' "$h/.gemini/settings.json"
+          "$h/.labt-client/bin/labt-client" uninstall --name dsxt --home "$h"
+          ! grep -q '"dsxt"' "$h/.gemini/settings.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: labt-client-linux
+          path: |
+            dist/*.mcpb
+            dist/labt-client.js
+            dist/labt_client.py
+            dist/install-labt-client.sh
+            dist/labt-client-linux-x64.gz
+            dist/labt-client-linux-x64.sha256
+            dist/*.whl
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "labt $tag: CHANGELOG.md" || true
+          for i in 1 2 3; do
+            gh release upload "$tag" dist/*.mcpb dist/labt-client.js dist/labt_client.py dist/install-labt-client.sh \
+              dist/labt-client-linux-x64.gz dist/labt-client-linux-x64.sha256 dist/*.whl --clobber && break
+            sleep 10
+          done
+
+  # Macs (Apple Silicon and Intel): one program each, no Node needed, ad-hoc signed
+  client-macos:
+    needs: tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Build (Apple Silicon, then Intel with the official Node of the same version)
+        run: |
+          python installer/build_client_exe.py --target macos-arm64
+          v=$(node -p process.version)
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-darwin-x64.tar.gz"
+          tar xzf "node-$v-darwin-x64.tar.gz"
+          python installer/build_client_exe.py --target macos-x64 --node "node-$v-darwin-x64/bin/node"
+      - name: Test the program and the one-line installer
+        run: |
+          dist/labt-client-macos-arm64 --version
+          codesign --verify dist/labt-client-macos-arm64 && codesign --verify dist/labt-client-macos-x64
+          printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | dist/labt-client-macos-arm64 --name dsxt | grep -q '"name":"labt-client-dsxt"'
+          mkdir rel && cp dist/labt-client-macos-arm64.gz dist/labt-client-macos-arm64.sha256 rel/
+          h=$(mktemp -d); mkdir -p "$h/.codex" "$h/Library/Application Support/Claude"
+          HOME="$h" LABT_CLIENT_BASE="file://$PWD/rel" sh installer/install-labt-client.sh --name dsxt
+          grep -q 'dsxt' "$h/.codex/config.toml"
+          test ! -e "$h/Library/Application Support/Claude/claude_desktop_config.json"   # Claude desktop only when asked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: labt-client-macos
+          path: dist/labt-client-macos-*
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "labt $tag: CHANGELOG.md" || true
+          for i in 1 2 3; do
+            gh release upload "$tag" dist/labt-client-macos-arm64.gz dist/labt-client-macos-arm64.sha256 \
+              dist/labt-client-macos-x64.gz dist/labt-client-macos-x64.sha256 --clobber && break
+            sleep 10
+          done
+
+  # Windows: the program and its setup (labt-client-setup.exe), installed silently and checked
+  client-windows:
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: NSIS
+        shell: pwsh
+        run: |
+          function Find-MakeNsis {
+            $cmd = Get-Command makensis -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "${env:ProgramFiles}\NSIS\makensis.exe", "C:\nsis\nsis-3.10\makensis.exe")) {
+              if (Test-Path $p) { return $p }
+            }
+            return $null
+          }
+          if (-not (Find-MakeNsis)) {
+            winget install --id NSIS.NSIS -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
+          if (-not (Find-MakeNsis)) { choco install nsis -y --no-progress }
+          $mk = Find-MakeNsis
+          if (-not $mk) { throw "makensis.exe not found" }
+          "MAKENSIS=$mk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build
+        shell: pwsh
+        run: |
+          python installer/build_client_exe.py --target windows-x64 --setup $env:MAKENSIS
+          if ($LASTEXITCODE -ne 0) { throw "the client did not build" }
+          & dist\labt-client-windows-x64.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "labt-client.exe --version failed" }
+      - name: Install silently (the default entry), then uninstall
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini" | Out-Null
+          '{"mcpServers": {}}' | Out-File -Encoding ascii "$env:USERPROFILE\.gemini\settings.json"
+          $p = Start-Process dist\labt-client-setup.exe -ArgumentList "/S" -Wait -PassThru
+          $exe = "$env:LOCALAPPDATA\Programs\labt-client\labt-client.exe"
+          if (-not (Test-Path $exe)) { throw "labt-client.exe was not installed (exit $($p.ExitCode))" }
+          $cfg = Get-Content "$env:USERPROFILE\.gemini\settings.json" -Raw
+          if (-not ($cfg -match '"labt"')) { throw "the entry labt was not added: $cfg" }
+          $out = '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | & $exe --name dsxt
+          if (-not ($out -match '"name":"labt-client-dsxt"')) { throw "the installed client does not answer: $out" }
+          $u = Start-Process "$env:LOCALAPPDATA\Programs\labt-client\uninstall.exe" -ArgumentList "/S" -Wait -PassThru
+          Start-Sleep -Seconds 3
+          $cfg = Get-Content "$env:USERPROFILE\.gemini\settings.json" -Raw
+          if ($cfg -match '"labt"') { throw "the entry was not removed: $cfg" }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: labt-client-windows
+          path: |
+            dist/labt-client-setup.exe
+            dist/labt-client-windows-x64.*
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title $tag --notes "labt ${tag}: CHANGELOG.md" }
+          gh release upload $tag dist\labt-client-setup.exe dist\labt-client-windows-x64.exe dist\labt-client-windows-x64.sha256 --clobber

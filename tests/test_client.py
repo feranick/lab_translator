@@ -12,6 +12,7 @@ from lab_translator import client as C
 @pytest.fixture()
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "userhome"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "userhome"))       # Windows' home folder
     monkeypatch.delenv("LABT_CLIENT_DIR", raising=False)
     monkeypatch.setattr(C, "NAME", "fake")
     return tmp_path / "userhome"
