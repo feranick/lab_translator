@@ -192,8 +192,8 @@ class Facility:
         for k, v in lim.items():
             if k not in keys:
                 errs.append(f"{where}.{k}: not a limit (limits: {', '.join(keys)})")
-            elif not num(v) or v <= 0:
-                errs.append(f"{where}.{k}: a positive number")
+            elif not num(v) or v < 0:                    # 0: none (dsxt's z_travel_um 0: no Z moves at all)
+                errs.append(f"{where}.{k}: a number, 0 or more")
             elif k in maxima and v > maxima[k] + 1e-9:
                 errs.append(f"{where}.{k} {v:g} is above the instrument's own {maxima[k]:g} (the profile's limits)")
         return errs

@@ -239,6 +239,7 @@ def main(s_or_factory, panel, close_extra=None) -> int:
             img["text"] = t
 
     closing = {"done": False, "scheduled": False}
+    timer = {"id": None}
 
     def finish(reason: str):
         s.end(reason)
@@ -250,6 +251,11 @@ def main(s_or_factory, panel, close_extra=None) -> int:
         if closing["done"]:
             return
         closing["done"] = True
+        if timer["id"] is not None:                  # no refresh after the window is gone (Tcl's "invalid command")
+            try:
+                root.after_cancel(timer["id"])
+            except Exception:  # noqa: BLE001
+                pass
         try:
             s.close(wait=False)
         finally:
@@ -295,7 +301,13 @@ def main(s_or_factory, panel, close_extra=None) -> int:
             msg.set("")
         if not s.ended:
             draw_line()
-        root.after(1000, refresh)
+        elif img["text"] is not None:                # ended: the line and its QR code are of no use any more
+            line.configure(state="normal")
+            line.delete(0, "end")
+            line.configure(state="readonly")
+            qr.configure(image="")
+            img.update(qr=None, text=None)
+        timer["id"] = root.after(1000, refresh)
 
     draw_line()
     refresh()

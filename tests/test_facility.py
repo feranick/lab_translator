@@ -170,3 +170,18 @@ def test_the_policy_files_are_read_only_for_others(fac):
         pytest.skip("icacls")
     assert oct(fac.policy_path().stat().st_mode & 0o777) == "0o644"
     assert json.loads(fac.policy_path().read_text())["updated_by"] == F.current_user()
+
+
+def test_a_limit_of_zero_means_none(inst, monkeypatch):
+    """dsxt 2026-12-09: its profile's z_travel_um is 0 until a person allows Z moves; `admin init` refused the first
+    policy ("a positive number"). 0 is the instrument's own limit: none, and a policy cannot raise it."""
+    inst.profile()["limits"]["z_travel_um"] = 0
+    fac = F.Facility(inst)
+    out = fac.init()
+    assert out["ok"] and out["policy_made"]
+    pol, why = fac.load_policy()
+    assert pol and pol["limits"]["z_range_um_max"] == 0
+    pol["users"]["x"] = {"allowed": True, "limits": {"z_range_um_max": 100}}
+    assert any("above the instrument's own 0" in e for e in fac.check_policy(pol, inst.profile()))
+    pol["users"]["x"]["limits"]["z_range_um_max"] = -1
+    assert any("0 or more" in e for e in fac.check_policy(pol, inst.profile()))

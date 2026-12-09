@@ -86,8 +86,16 @@ session window says which instrument it is; pinned fingerprints are per host:por
 - Limits: largest 3D range (um, at most `limits.z_travel_um`), most images in a series, shortest series interval,
   most calibration positions, longest request (h); later the longest XY move and the most panorama tiles.
 - Kinds: image, focus, efi, series, calibration, measure (move, panorama when built).
-- End session: a running request keeps running (as ls6t and phnt), its results saying so.
-- Admin: Nicola's SSH entry stays the admin's route (`dsxt-mcp`, mode admin).
+- End session: a running request keeps running (as ls6t and phnt), its results saying so; dsxt's bridge serves it
+  until it has put DSX-BSW back, in dsxt's own small window (the request and STOP), then stops (decided 2026-12-09).
+- Admin: Nicola's SSH entry stays the admin's route (`dsxt-mcp`, mode admin). It reaches the admin's own bridge; while
+  another account has a session its requests are refused with the reason: end that session from the admin page first
+  (decided 2026-12-09).
+- Done in dsxt 2026.12.09.18 (labt 2026.12.09.11): `dsx_translator/facility.py` (the `Instrument`), the facility
+  folder in `config` (the profile there; the lock in live\\), `api.checked` (the policy on validation and requests,
+  refusals in its words), the policy kept in each request, the usage line, `facility_session` (labt's window with
+  dsxt's `Panel`), `dsxt admin`, `admin init`, `admin-feed`, `lifecycle` through labt, the installer carrying labt
+  (installer/labt.py fetches the pinned tag).
 
 ## 6. Libraries
 
