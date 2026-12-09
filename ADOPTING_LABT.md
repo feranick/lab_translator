@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.1, for labt 2026.12.09.12 and later. Author: Nicola Ferralis.
+Version 2026.12.09.2, for labt 2026.12.09.15 and later (dsxt 2026.12.09.21 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -275,7 +275,13 @@ Then, at each call site:
 3. **The run**: the runner applies `FAC.apply_limits(profile, request["policy"]["limits"])` (a request keeps its
    limits, a lowered limit applies from the next request).
 4. **Usage**: at the end of every request, `FAC.record_usage(FAC.request_usage(folder, req, outcome,
-   acquisition_s=..., <usage columns>))`; a failure never stops a request (dsxt's `runner.usage`).
+   acquisition_s=..., <usage columns>, session=<the session's id>))`; a failure never stops a request (dsxt's
+   `runner.usage`). Count what the request **saved**, also when it was stopped: a stopped request may never reach
+   the step that reads its files (dsxt L8: a series stopped after one image counted 0; dsxt's `saved_images` counts
+   the captures that wrote a file). The request keeps its session (`req["session"] = {"id", "started_at", "user"}`,
+   as phnt already does): a session's own usage line sums its requests when it ends, so a request that outlives its
+   session (End session with a request running) is in its own line but not in the session's totals; the session id
+   on the request line lets the admin page join them later.
 5. **The lock**: on a facility PC in `live\` (dsxt's `lock.path()`), its holder's `user` from `current_user()`.
 6. Names that labt spells differently: section 5.2 (ls6t) and 6.2 (phnt).
 
@@ -339,7 +345,16 @@ HTTPS on 127.0.0.1, `initialize`, `tools/list` (pair first, then the user tools)
    session's process), do it after `sessionui.main` returns, as dsxt's `facility_session.main` does with its
    `until_free` window. ls6t and phnt run their requests in a runner process of their own: check that nothing the
    runner needs lives in the session's process.
-7. Delete `sessionui.py`.
+7. **No windows of the translator's own beside the session window.** While a facility session's window is open it
+   shows the request with STOP and the operator's question with Yes / No. If the translator also opens its own
+   STOP or question window for each request (dsxt's runner did, through its bridge), there are two STOP buttons on
+   the screen: at the DSX (L7) a person pressed the small one meaning End session, and the request stopped. Skip
+   them while `sessions.Files(FAC).current()` is not None (dsxt's `facility.session_window_open()`, used by
+   `runner.stop_window` and `runner.go_ahead`); keep them for single mode and the admin's SSH requests. ls6t's
+   `status_ui` and phnt's `panel.py` (the operator panel): check what they open during a request.
+8. Any window the translator keeps after the session's end (dsxt's `until_free`) has STOP as its only control: no
+   End session (there is no session left to end), its close button asks whether to stop the request.
+9. Delete `sessionui.py`.
 
 Check without a display: `Panel().view()` while a request runs and asks (dsxt's
 `test_the_session_windows_dsxt_part`). With a display: see step 12's virtual display recipe; look at the window
@@ -459,6 +474,14 @@ The facility tests of TESTING, as dsxt's L1-L8: `admin init` again (the fingerpr
 a second account's session (the window, the line, the QR code), pairing from another computer with labt-client, a
 refusal over a limit and for a kind not allowed, the admin's own SSH requests while a user's session runs, End
 session during a request (the request finishes, the instrument put back), the usage page and CSV.
+
+How dsxt's went (2026-12-09): `admin init`, the admin page, the session window, pairing with both labt-client
+entries (the DSX's own and the one for any instrument, after one restart), End session during a series and the
+usage page passed with the admin's own account; pairing after the wrong extension was replaced by the right one,
+End session on the second try (the first time the small STOP window was pressed). What they found is in section 7
+(the wrong extension, a stale objective in the instrument's files, two STOP windows, the usage counts). Run them in
+this order, with the admin's account first (no second account needed until the refusals), and press only the
+session window's buttons.
 
 ## 5. ls6t: the specifics
 
@@ -606,6 +629,11 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 | macOS GitHub runners: looking up the PC's own name took seconds per call; the tests ran to the time limit | fixed in labt .8 (names cached, lookups bounded). Also: macOS arm64 runners can be unavailable for a while ("not acquired by Runner"): re-run the job |
 | labt's release page fills only when every job passes, macOS included | the translator's installer does not wait for it: it builds labt from the tag |
 | the workflow file was copied in after the commit | the chat cannot write `.github/workflows`: hand the file over first, then the commit command |
+| two STOP windows during a session (the translator's per-request STOP window beside the session window): the wrong one pressed | no translator windows while a session window is open (step 5.7) |
+| a stopped request's usage line counted 0 images though it saved one | count the captures that wrote a file (step 3.4) |
+| a session's usage line missed the images of a request that ended after the session | the request line carries the session id (step 3.4); the request's own line is right |
+| a `.dsx` file recorded the objective twice, the first stale after an objective swap (as its stage position) | read the last record of a field written more than once, and prefer what the instrument's software shows live; an instrument's own files can carry stale copies (check yours) |
+| the Phenom's labt-client extension installed for the DSX: it paired, and the chat showed the Phenom's tools | fixed in labt .14 (refused before the code is sent); labt's USER_GUIDE says which entry to install |
 
 ## 8. What each translator gains
 
@@ -645,7 +673,7 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 
 ## Appendix A: dsxt's code (the reference)
 
-dsxt 2026.12.09.19, labt 2026.12.09.12. The full files are in olympusDSX10_translator.
+dsxt 2026.12.09.21, labt 2026.12.09.15. The full files are in olympusDSX10_translator.
 
 ### A.1 `dsx_translator/facility.py`: the description
 
