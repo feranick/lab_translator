@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import copy
 import csv
+import fnmatch
 import getpass
 import io
 import json
@@ -441,6 +442,24 @@ class Facility:
         return out
 
     # ------------------------------------------------------------ the folder
+    def is_live(self, name: str) -> bool:
+        """A top-level name of the facility folder (or an account's) that changes while the instrument runs: one of
+        `Instrument.live_names` (names or glob patterns; also as sim_<name>), not one of `live_exclude`, never the
+        profile's file nor what the facility folder holds of its own (policy, usage, tls...)."""
+        base = name.removeprefix("sim_")
+        if name in INIT_SKIP or base in INIT_SKIP or base in ("live", "tls", "usage"):
+            return False
+        never = set(self.inst.live_exclude)
+        try:
+            pp = self.inst.profile_path() if self.inst.profile_path else None
+            if pp:
+                never.add(Path(pp).name)
+        except Exception:  # noqa: BLE001
+            pass
+        if any(fnmatch.fnmatch(base, p) or fnmatch.fnmatch(name, p) for p in never):
+            return False
+        return any(fnmatch.fnmatch(base, p) for p in self.inst.live_names)
+
     def migrate_live(self) -> list:
         """What changes while the instrument runs (inst.live_names, and the session's files) moved from the
         facility folder into live\\ (each also as sim_<name>), and a certificate from panel\\tls to tls\\. Nothing in
@@ -453,8 +472,10 @@ class Facility:
             if old.is_dir() and not (f / "tls").exists():
                 shutil.move(str(old), str(f / "tls"))
                 moved.append("tls")
-        for name in (*self.inst.live_names, "instrument.lock", "panel", "session.json"):
-            for n in (name, f"sim_{name}"):
+        fixed = {"instrument.lock", "panel", "session.json"}
+        names = sorted({p.name for p in f.iterdir()} if f.exists() else set())
+        for n in names:
+            if self.is_live(n) or n in fixed or n.removeprefix("sim_") in fixed:
                 src, dst = f / n, live / n
                 if src.exists() and not dst.exists():
                     shutil.move(str(src), str(dst))
@@ -463,7 +484,7 @@ class Facility:
 
     def init(self, copy_from: Path | None = None, make_cert=None) -> dict:
         """`<tool> admin init` (an elevated Administrator): the facility folder with facility.json, this account's
-        folder copied in (nothing overwritten; live files skipped), a first policy from the profile with nobody
+        folder copied in (nothing overwritten; its live files into live\\), a first policy from the profile with nobody
         allowed and this account an admin, live\\, the certificate (`make_cert(tls_dir)`), the permissions."""
         t = self.inst.tool
         if not self.is_windows_admin():
@@ -474,22 +495,25 @@ class Facility:
         made = not (f / "facility.json").exists()
         f.mkdir(parents=True, exist_ok=True)
         src = Path(copy_from or self.inst.home()).expanduser()
-        skip = INIT_SKIP | set(self.inst.init_skip) | set(self.inst.live_names)
-        copied, there = [], []
+        skip = INIT_SKIP | set(self.inst.init_skip)
+        copied, there, to_live = [], [], []
         if src.exists() and src.resolve() != f.resolve():
             for p in src.rglob("*"):
                 rel = p.relative_to(src)
-                if rel.parts[0] in skip or rel.parts[0].removeprefix("sim_") in skip or p.suffix in (".tmp", ".lock"):
+                top = rel.parts[0]
+                if top in skip or top.removeprefix("sim_") in skip or p.suffix in (".tmp", ".lock"):
                     continue
-                dst = f / rel
+                live = self.is_live(top)     # the account's live files go to live\ (ls6t 2026-12-09: its learned
+                dst = (f / "live" / rel) if live else (f / rel)        # corrections were dropped)
                 if p.is_dir():
                     dst.mkdir(parents=True, exist_ok=True)
-                elif dst.exists():
+                    continue
+                if dst.exists():
                     there.append(str(rel))
-                else:
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(p, dst)
-                    copied.append(str(rel))
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, dst)
+                (to_live if live else copied).append(str(rel))
         if made:
             store.write_json(f / "facility.json", {"created": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                                    "by": current_user(), "copied_from": str(src), "tool": t,
@@ -511,6 +535,7 @@ class Facility:
         acls = self.apply_acls(f)
         bad = [a for a in acls if a.get("exit") not in (0, None) or a.get("error")]
         return {"ok": True, "facility": str(f), "made": made, "policy_made": policy_made, "copied": len(copied),
+                "copied_to_live": len(to_live),
                 "already_there": len(there), "moved_to_live": moved, "certificate": cert,
                 "permissions": ("set" if acls and not bad else "not on this OS" if not acls else
                                 f"{len(bad)} icacls command(s) failed: {bad}"),

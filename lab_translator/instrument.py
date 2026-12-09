@@ -52,8 +52,13 @@ class Instrument:
     profile_path: Callable[[], Path | None] | None = None
     kind_of: Callable[[dict], str | None] = lambda s: (s or {}).get("kind") if isinstance(s, dict) else None
     kind_errors: Callable | None = None         # (name, study, allowed kinds, user) -> [errors] or None (labt's rule)
-    live_names: tuple = ()                      # files that change while the instrument runs: in live\
-    init_skip: tuple = ()                       # not copied from an account's folder by `admin init`
+    live_names: tuple = ()                      # what changes while the instrument runs: in live\ (top-level names
+                                                # or glob patterns: "lock.json", "*.jsonl", "bridge"; each also
+                                                # as sim_<name>)
+    live_exclude: tuple = ()                    # names or patterns never live, though a pattern matches them (the
+                                                # profile's file is never live in any case)
+    init_skip: tuple = ()                       # not copied from an account's folder by `admin init`, to the root
+                                                # or to live\ (a lock, a cache)
     usage_columns: tuple = ()                   # extra CSV columns of the usage lines (phnt: beam_on_s); a session's
                                                 # line sums them over its requests
     # the session (labt.sessions): what it needs of the translator

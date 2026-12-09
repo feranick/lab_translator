@@ -46,6 +46,11 @@ DEFAULT_SESSION_H = 4.0
 ADMIN_SESSION_H = 12.0
 GRACE_S = 30 * 60.0
 END_ANSWER_S = 8.0
+# The longest a translator's tool may take to answer in a session (its waits: wait_s, polling): labt-client gives up
+# on a call after 70 s (client.TIMEOUT_S), and /mcp answers with JSON only, so progress notices a tool sends
+# (ctx.report_progress) do not reach the chat. A translator caps its waits to this when sessions.active() is set
+# (ls6t 2026-12-09: its tools wait up to ~90 s over SSH); labt does not interrupt a tool.
+TOOL_WAIT_S = 40.0
 WRITE_EVERY_S = 10.0
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 OPEN = ("pair", "study_format")

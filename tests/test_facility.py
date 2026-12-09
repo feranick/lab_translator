@@ -157,6 +157,7 @@ def test_acl_plan_order_and_a_fake_run(fac, inst):
 
 def test_migrate_live_moves_the_running_files(fac, inst):
     root = inst.state["facility"]
+    (root / "live" / "calibration.json").unlink()               # init put the account's in live\ (labt .17)
     (root / "calibration.json").write_text("{}")
     (root / "sim_calibration.json").write_text("{}")
     (root / "panel" / "tls").mkdir(parents=True)
@@ -185,3 +186,51 @@ def test_a_limit_of_zero_means_none(inst, monkeypatch):
     assert any("above the instrument's own 0" in e for e in fac.check_policy(pol, inst.profile()))
     pol["users"]["x"]["limits"]["z_range_um_max"] = -1
     assert any("0 or more" in e for e in fac.check_policy(pol, inst.profile()))
+
+
+def test_init_puts_the_accounts_live_files_in_live(inst):
+    """ls6t (2026-12-09): its learned corrections, written while it runs, exist only in the account's folder; `admin
+    init` dropped them (live names were skipped, then moved only from the facility root)."""
+    (inst.home() / "calibration.json").write_text('{"learned": 1}')
+    out = F.Facility(inst).init()
+    live = inst.state["facility"] / "live" / "calibration.json"
+    assert json.loads(live.read_text()) == {"learned": 1} and out["copied_to_live"] == 1
+    assert not (inst.state["facility"] / "calibration.json").exists()           # not in the root
+    (inst.home() / "calibration.json").write_text('{"learned": 2}')
+    F.Facility(inst).init()                                                      # again: nothing overwritten
+    assert json.loads(live.read_text()) == {"learned": 1}
+
+
+def test_live_names_as_patterns_with_exclusions(inst, tmp_path):
+    """ls6t has ~35 live files and gains one with each thing it learns: patterns, the profile never live."""
+    from dataclasses import replace
+    home = inst.home()
+    for n in ("xcal.json", "laser_log.jsonl", "profile.json", "notes.txt"):
+        (home / n).write_text("{}")
+    (home / "bridge").mkdir()
+    (home / "bridge" / "heartbeat.json").write_text("{}")
+    (home / "sim_xcal.json").write_text("{}")
+    i = replace(inst, live_names=("*.json", "*.jsonl", "bridge"), live_exclude=("notes*",),
+                profile_path=lambda: home / "profile.json")
+    fac = F.Facility(i)
+    assert fac.is_live("xcal.json") and fac.is_live("sim_xcal.json") and fac.is_live("bridge")
+    assert not fac.is_live("profile.json") and not fac.is_live("notes.txt")
+    assert not any(fac.is_live(n) for n in ("policy.json", "facility.json", "session_end.json", "usage", "tls"))
+    fac.init()
+    root, live = inst.state["facility"], inst.state["facility"] / "live"
+    assert (live / "xcal.json").exists() and (live / "laser_log.jsonl").exists() and (live / "sim_xcal.json").exists()
+    assert (live / "bridge" / "heartbeat.json").exists()
+    assert (root / "profile.json").exists() and (root / "notes.txt").exists() and (root / "policy.json").exists()
+    assert not (live / "profile.json").exists() and not (live / "policy.json").exists()
+
+
+def test_migrate_live_moves_by_pattern_and_leaves_the_policy(inst):
+    from dataclasses import replace
+    i = replace(inst, live_names=("*.json",))
+    fac = F.Facility(i)
+    fac.init()
+    root = inst.state["facility"]
+    (root / "spot.json").write_text("{}")                       # left in the root by an older translator
+    moved = fac.migrate_live()
+    assert "spot.json" in moved and (root / "live" / "spot.json").exists()
+    assert (root / "policy.json").exists() and (root / "facility.json").exists()

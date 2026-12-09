@@ -46,7 +46,7 @@ except ImportError:                                  # copied alone
 REPO = "https://github.com/feranick/lab_translator"
 RELEASE = f"{REPO}/releases/latest"
 MCP_PROTOCOL = "2025-06-18"
-TIMEOUT_S = 70.0            # a call, once connected (the PC's tools answer within 40 s)
+TIMEOUT_S = 70.0            # a call, once connected (the PC's tools answer within sessions.TOOL_WAIT_S, 40 s)
 CONNECT_S = 10.0            # the connection itself (an ended session's port is silent: the firewall drops it)
 NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 OLD_CLIENTS = ("ls6t", "phnt")                       # their own clients' folders: ~/.ls6t-client, ~/.phnt-client

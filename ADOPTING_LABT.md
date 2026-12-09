@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.2, for labt 2026.12.09.15 and later (dsxt 2026.12.09.21 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.3, for labt 2026.12.09.17 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -85,8 +85,9 @@ environment variables and test fixtures apply as they change.
 | `profile_checked` | `() -> (profile, read_well)`: a check against a profile read badly is not cached | |
 | `kind_of` | `(study) -> kind` (default: `study["kind"]`) | |
 | `kind_errors` | `(name, study, allowed_kinds, user) -> [errors]` or `None` for labt's rule: a translator's own kind rule (phnt: a study inside a survey) | |
-| `live_names` | files that change while the instrument runs (lock, learned data): kept in `live\`, the one folder users may write | |
-| `init_skip` | top-level names in an account's folder that `admin init` must not copy | |
+| `live_names` | what changes while the instrument runs (lock, learned data, the bridge's folder): kept in `live\`, the one folder users may write. Top-level names **or glob patterns** (`"lock.json"`, `"*.jsonl"`, `"bridge"`; each also as `sim_<name>`) (labt .17) | |
+| `live_exclude` | names or patterns never live though a pattern matches them; the profile's file is never live in any case (labt .17) | |
+| `init_skip` | top-level names in an account's folder that `admin init` must not copy, to the root or to `live\` (a lock, a cache) | |
 | `usage_columns` | extra usage columns summed into the session's line (phnt: `beam_on_s`) | |
 | `tools` | a ToolSet: `MCPTools(mcp_server.server, names=USER_TOOLS)` (3.4) | for sessions |
 | `instructions` | the MCP server's instructions (set lazily: 4.4) | for sessions |
@@ -112,6 +113,7 @@ raise.
 | Method | What |
 |---|---|
 | `folder()`, `active()`, `live_dir()`, `policy_path()`, `usage_dir()`, `tls_dir()` | the folders; `active()` once `facility.json` is there |
+| `is_live(name)` | a top-level name is live (patterns, exclusions, never the profile or the facility's own files) |
 | `access(pol=None)` | `{facility, mode: single/admin/user, user, why}` |
 | `is_user()`, `is_windows_admin()`, `forced_user()` | who |
 | `load_policy(prof=None) -> (pol, why)` | the policy checked against the instrument's maxima (cached; a failed read never cached) |
@@ -183,8 +185,11 @@ Each step: what to do, where dsxt did it, how to check. Run the translator's who
 
 1. Read this paper, labt's `README.md` and `CHANGELOG.md` (each row says what a translator must change), and dsxt's
    files named in Appendix A.
-2. Install labt in the development environment: `pip install "lab_translator @
-   git+https://github.com/feranick/lab_translator@2026.12.09.12"` (or `pip install -e` of a labt clone).
+2. Install labt in the development environment from its tag: `pip install "lab_translator @
+   git+https://github.com/feranick/lab_translator@2026.12.09.17"`. Without network, from Nicola's clone, a copy of
+   the tag: `git -C ~/Software/lab_translator archive 2026.12.09.17 | tar -x -C <an empty temporary folder>`, then
+   `pip install <that folder>`. Never `pip install -e` of labt's own folder: it writes `lab_translator.egg-info`
+   into it, and a translator's chat leaves labt's folder as it is.
 3. Inventory, and keep the list in the translator's `planning.md`:
    - every call into the facility layer from the rest of the translator (`grep -n "facility\.\|sessions\.\|netpanel\.\|http_util\|lifecycle\." <pkg>/*.py`; sections 5 and 6 list them as of 2026-12-09);
    - every session wrapper (`_t_*` in `sessions.py`) and how it differs from the MCP tool of the same name;
@@ -196,8 +201,8 @@ Each step: what to do, where dsxt did it, how to check. Run the translator's who
 labt is not on PyPI; it is pinned by version and fetched from its tag. dsxt: `pyproject.toml`, `installer/labt.py`,
 `installer/build_installer.py`, `.github/workflows/installer.yml`, `<pkg>/winsetup.py`.
 
-1. `pyproject.toml` dependencies: `"lab_translator==2026.12.9.12",` (pip's form of the tag 2026.12.09.12; the
-   leading zeros dropped). labt brings `cryptography`, `segno`, `psutil`.
+1. `pyproject.toml` dependencies: `"lab_translator==2026.12.9.17",` (pip's form of the tag 2026.12.09.17; the
+   leading zeros dropped; the latest labt tag when you start). labt brings `cryptography`, `segno`, `psutil`.
 2. Copy dsxt's `installer/labt.py` unchanged (it reads the pin from `pyproject.toml`): `python installer/labt.py tag`
    prints the tag, `install` pip-installs it into this Python, `wheel DIR` builds its wheel.
 3. `installer/build_installer.py`: before the `pip install --target ... --platform win_amd64 --only-binary=:all:`
@@ -227,7 +232,14 @@ and import it from nowhere). dsxt: `dsx_translator/facility.py` (Appendix A.1).
 6. `tools`: lazily (dsxt's `_LazyTools`): `MCPTools(mcp_server.server, names=mcp_server.USER_TOOLS)` imported on
    first use, so importing `facility` never imports the MCP SDK.
 7. `instructions`: set when a session starts (dsxt's `with_instructions()`), for the same reason.
-8. `usage_columns`, `live_names`, `init_skip`: from the old module's constants (sections 5, 6).
+8. `usage_columns`, `live_names`, `init_skip`: from the old module's constants (sections 5, 6). **Every** file or
+   folder the translator writes while it runs, whoever runs it, must be live: with labt's permissions users write
+   only `live\`, and a missed name is a file users cannot write on a facility PC. A translator with many such files
+   (ls6t: ~35 learned files and its bridge folder) uses patterns (`"*.json"`, `"*.jsonl"`, `"bridge"`) with
+   `live_exclude` for what matches but is not live; the profile's file is never live. `admin init` copies an
+   account's live files into `live\` (labt .17; before, it dropped them: ls6t found it). A lock or cache that
+   must not be carried from an account's folder goes in `init_skip` (dsxt: `lock.json`). Check: `FAC.is_live(n)`
+   for every name the translator writes.
 
 Check, with a test: `FAC.instrument_max(profile.default())` gives every policy key with the profile's value;
 `FAC.default_policy(prof)` passes `FAC.check_policy`; an existing `policy.json` from the instrument PC (copy one into
@@ -321,6 +333,12 @@ written twice, once for the MCP server and once for the session. labt serves the
    python -c "import json; from lab_translator.sessions import MCPTools; from <pkg> import mcp_server; print(json.dumps(MCPTools(mcp_server.server, names=mcp_server.USER_TOOLS).list(), indent=1))" > <tool>.json
    ```
 
+6. **A tool's time in a session.** labt-client gives up on a call after 70 s, and `/mcp` answers with JSON only:
+   progress notices a tool sends (`ctx.report_progress`) do not reach the chat, and labt does not interrupt a tool.
+   So while `sessions.active()` is set, every wait of a tool (`wait_s`, polling for a result) is capped at
+   `sessions.TOOL_WAIT_S` (40 s; labt .17). Over SSH the translator's own limits stay (ls6t's flat tools wait up to
+   ~90 s there). dsxt: `mcp_server.wait_cap()`.
+
 Check: dsxt's `test_a_session_serves_dsxts_tools_with_the_users_limits` (Appendix A.4), adapted: a session over real
 HTTPS on 127.0.0.1, `initialize`, `tools/list` (pair first, then the user tools), `pair` with the code,
 `run_studies` refused over a limit in the policy's words, then accepted, and `s.requests == 1`.
@@ -407,7 +425,8 @@ Both instruments already run in facility mode. After the update, on each PC:
    names labt keeps for a person's own certificate (one it never renews). `tls.adopt_self_made(folder, "phnt")`
    renames phnt's own to `phnt-cert.pem` / `phnt-key.pem`, so labt keeps it up to date and **its fingerprint stays**
    (users' clients pinned it). Call it in `init` and at session start, before `ensure_cert`.
-2. Run `<tool> admin init` again, elevated: it is idempotent (nothing overwritten) and moves what labt keeps in other
+2. Run `<tool> admin init` again, elevated: it is idempotent (nothing overwritten), copies the account's live files
+   into `live\` (labt .17) and moves what labt keeps in other
    places: `session.json` and the live files into `live\` (ls6t kept them in the facility folder's root, writable by
    users), `panel\tls` to `tls\`, then sets the permissions again.
 3. Check the fingerprint the session window shows against the one before the update.
@@ -500,7 +519,8 @@ INSTRUMENT = Instrument(
             Limit("request_hours_max", "longest request", "h", "max_minutes", factor=60.0)],
     kinds=format.KINDS,                         # spectrum, map, series, calibration, alignment, guide, focus, ...
     default_kinds=("spectrum", "calibration"),  # its DEFAULTS["kinds"]
-    live_names=(...),                           # the lock and what changes while it runs (step 2)
+    live_names=("*.json", "*.jsonl", "bridge", ...),   # what changes while it runs: patterns (step 2.8)
+    live_exclude=(...),                         # what matches but is not live (the profile is never live)
     tools=_LazyTools(), lock_holder=..., cancel=..., reach_check=...)
 ```
 
@@ -634,6 +654,8 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 | a session's usage line missed the images of a request that ended after the session | the request line carries the session id (step 3.4); the request's own line is right |
 | a `.dsx` file recorded the objective twice, the first stale after an objective swap (as its stage position) | read the last record of a field written more than once, and prefer what the instrument's software shows live; an instrument's own files can carry stale copies (check yours) |
 | the Phenom's labt-client extension installed for the DSX: it paired, and the chat showed the Phenom's tools | fixed in labt .14 (refused before the code is sent); labt's USER_GUIDE says which entry to install |
+| `admin init` dropped an account's live files (copied nowhere: skipped for the root, moved into `live\` only from the root); ls6t's learned corrections would have been lost (found by ls6t's chat at step 0) | fixed in labt .17: copied into `live\`; `live_names` may be patterns |
+| a session's tool waiting longer than labt-client (70 s) | cap waits at `sessions.TOOL_WAIT_S` in a session (step 4.6) |
 
 ## 8. What each translator gains
 
