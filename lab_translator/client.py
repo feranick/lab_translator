@@ -179,6 +179,19 @@ def wrong_instrument(entry: str, inst: dict) -> str:
             f"chat apps `labt-client install --name {t}` (both from {RELEASE})")
 
 
+def restart_note(before, now, name=None) -> str | None:
+    """The entry for any instrument (no --name) paired with another instrument than its last (or its first): chat apps
+    read a server's tools when they start (Claude desktop ignores list_changed), so the new instrument's own tools
+    appear after a restart (2026-12-09, at the DSX)."""
+    if NAME or not now or (before and str(before).lower() == str(now).lower()):
+        return None
+    return (f"Paired with {name or now} ({now}). This chat app may still show "
+            + (f"the tools of the last instrument ({before})" if before else "only pair and check_connection")
+            + f": ask the person to restart the chat app (quit it fully, then open it again) before using {now}'s "
+            "tools; the pairing is kept. If the tools for this instrument (run_studies, study_status...) are already "
+            "listed, no restart is needed.")
+
+
 class Unreachable(Exception):
     pass
 
@@ -412,6 +425,9 @@ class Client:
         if out.get("ok") and NAME and out.get("tool") and not _same_instrument(NAME, out["tool"]):
             return {"ok": False, "error": wrong_instrument(NAME, {"tool": out["tool"], "title": out.get("instrument_name")})}
         if out.get("ok") and out.get("token"):
+            note = restart_note(self.state.get("tool"), out.get("tool"), out.get("instrument_name"))
+            if note:
+                out["restart_needed"], out["note"] = True, note
             with self._lk:
                 self.state = {"address": address.lower(), "token": out.pop("token"), "user": out.get("user"),
                               "tool": out.get("tool"), "instrument_name": out.get("instrument_name")}

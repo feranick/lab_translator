@@ -26,11 +26,12 @@ RELEASES = "https://github.com/feranick/lab_translator/releases/latest"
 
 
 def client_hint(tool: str) -> str:
-    """Where labt-client comes from, naming this instrument's own entry (2026-12-09: the Phenom's extension was taken
-    for the DSX's)."""
-    return (f"First time? Your chat needs labt-client's {tool} entry, once: {RELEASES} (Claude desktop: "
-            f"labt-client-{tool}.mcpb; other chat apps: labt-client-setup.exe on Windows with this instrument ticked, "
-            f"install-labt-client.sh --name {tool} on a Mac or Linux). The user's guide says how.")
+    """Where labt-client comes from: the entry for any instrument first (most people use one at a time), this
+    instrument's own for several at once (2026-12-09: the Phenom's extension was taken for the DSX's)."""
+    return (f"First time? Your chat needs labt-client, once: {RELEASES} (Claude desktop: labt-client.mcpb, or "
+            f"labt-client-{tool}.mcpb to use several instruments at once; other chat apps: labt-client-setup.exe on "
+            "Windows, install-labt-client.sh on a Mac or Linux). After the first pairing, restart the chat app once. "
+            "The user's guide (USER_GUIDE.md) says how.")
 
 
 YES_DELAY_S = 3.0

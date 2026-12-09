@@ -57,6 +57,22 @@ def test_another_instruments_entry_refuses_before_the_code(home, sess, monkeypat
     assert C.Client().pair(addr, code, fp)["ok"]
 
 
+def test_the_entry_for_any_instrument_says_when_to_restart(home, sess, monkeypatch):
+    """2026-12-09: Claude desktop showed the new instrument's tools only after a restart."""
+    monkeypatch.setattr(C, "NAME", None)
+    addr, code, fp = parts(sess)
+    out = C.Client().pair(addr, code, fp)
+    assert out["ok"] and out["restart_needed"] and "restart the chat app" in out["note"]
+    out = C.Client().pair(addr, sess.new_code(), fp)                 # the same instrument again: no restart
+    assert out["ok"] and "restart_needed" not in out
+    cl = C.Client()
+    cl.state["tool"] = "phnt"                                         # last paired with the Phenom
+    out = cl.pair(addr, sess.new_code(), fp)
+    assert out["restart_needed"] and "the tools of the last instrument (phnt)" in out["note"]
+    monkeypatch.setattr(C, "NAME", "fake")                            # an instrument's own entry: never
+    assert "restart_needed" not in C.Client().pair(addr, sess.new_code(), fp)
+
+
 def test_check_connection(home, sess):
     r = C.Client().check(parts(sess)[0])
     assert r["ok"] and r["wrong_fingerprint_refused"] and r["fingerprint"] == parts(sess)[2]

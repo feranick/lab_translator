@@ -27,7 +27,7 @@ def env(tmp_path):
 
 def talk(env, msgs, name="fake", timeout=30):
     """Send JSON-RPC lines to the client on stdin; its answers by id (and notifications under None)."""
-    p = subprocess.run([NODE, str(JS), "--name", name], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+    p = subprocess.run([NODE, str(JS)] + (["--name", name] if name else []), input="\n".join(json.dumps(m) for m in msgs) + "\n",
                        capture_output=True, text=True, env=env, timeout=timeout)
     out = {}
     for line in p.stdout.splitlines():
@@ -79,6 +79,17 @@ def test_another_instruments_entry_refuses_before_the_code(env, sess):
     r = result_json(out[1][0])
     assert not r["ok"] and "the code was NOT sent" in r["error"] and "labt-client-fake.mcpb" in r["error"]
     assert not sess.token_hash and sess.codes.state()["live"]
+
+
+def test_the_entry_for_any_instrument_says_when_to_restart(env, sess):
+    addr, code, fp = parts(sess)
+    out = talk(env, [rpc(1, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": code,
+                                                                        "fingerprint": fp}})], name=None)
+    r = result_json(out[1][0])
+    assert r["ok"] and r["restart_needed"] and "restart the chat app" in r["note"]
+    out = talk(env, [rpc(2, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": sess.new_code(),
+                                                                        "fingerprint": fp}})], name=None)
+    assert "restart_needed" not in result_json(out[2][0])
 
 
 def test_check_from_a_terminal(env, sess):

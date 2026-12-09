@@ -30,16 +30,21 @@ labt** (dsxt 2026.12.09.19, pinning labt .12). ls6t and phnt move next, each fol
 
 ## labt-client for facility users
 
-From the release page (https://github.com/feranick/lab_translator/releases/latest), once per computer:
+The user's guide: [USER_GUIDE.md](USER_GUIDE.md). In short, from the release page
+(https://github.com/feranick/lab_translator/releases/latest), once per computer:
 
-| Chat app | What to install |
-|---|---|
-| Claude desktop | `labt-client-<instrument>.mcpb` for each instrument used (`-ls6t` Raman, `-phnt` SEM, `-dsxt` DSX), or `labt-client.mcpb` for any instrument, one at a time |
-| Others on Windows (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic) | `labt-client-setup.exe`: tick the instruments; no administrator rights |
-| Others on macOS or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh -s -- --name dsxt` (one `--name` per instrument; none: one entry for any) |
-| Anything with Python 3.8+ | `labt_client.py --name dsxt` as the chat app's MCP command |
+| Chat app | Any instrument, one at a time (most people) | One entry per instrument (several at once) |
+|---|---|---|
+| Claude desktop | `labt-client.mcpb` | `labt-client-ls6t.mcpb` (Raman), `-phnt` (SEM), `-dsxt` (DSX) |
+| Others on Windows (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic) | `labt-client-setup.exe`, "Any instrument" | `labt-client-setup.exe`, the instruments ticked; no administrator rights |
+| Others on macOS or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh` | the same with `\| sh -s -- --name dsxt` (one `--name` per instrument) |
+| Anything with Python 3.8+ | `labt_client.py` as the chat app's MCP command | `labt_client.py --name dsxt` |
 
 Then start the session at the instrument's PC and type the line its window shows (or scan its QR code) in the chat.
+With the entry for any instrument, restart the chat app once after pairing with an instrument for the first time
+(chat apps read a server's tools when they start; labt-client says so when it pairs); pairing with another
+instrument replaces the first. An entry for one instrument ships its tools (no restart) and refuses another
+instrument's session; one entry per instrument is how two instruments are used in two chats at the same time.
 
 ## Releases
 

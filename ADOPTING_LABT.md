@@ -399,10 +399,21 @@ Both instruments already run in facility mode. After the update, on each PC:
 
 ### Step 10. labt-client replaces the translator's client
 
-1. Facility users install labt-client once per computer (README of labt: the `.mcpb` per instrument, the Windows
-   setup with tick boxes, the one-line installer with `--name <tool>`). Each instrument is its own entry (`ls6t`,
-   `phnt`, `dsxt`), with its own token, pins and tools. A computer that paired with `ls6t-client` or `phnt-client`
-   keeps its pins (labt-client reads `~/.ls6t-client`, `~/.phnt-client` once).
+1. Facility users install labt-client once per computer, as labt's [USER_GUIDE.md](USER_GUIDE.md) says. Decided at
+   the DSX (2026-12-09), in this order:
+   - **The entry for any instrument is the default** (`labt-client.mcpb`; the Windows setup's "Any instrument"; the
+     one-line installer without `--name`). Most people use one instrument at a time. Chat apps read a server's
+     tools when they start (Claude desktop ignores `list_changed`), so after the first pairing with an instrument
+     the person restarts the chat app once; labt-client says so in its answer to `pair` (`restart_needed`, `note`).
+     Pairing with another instrument replaces the first, and needs the restart again.
+   - **An entry per instrument for several at once** (`labt-client-<tool>.mcpb`, the setup's tick boxes,
+     `--name <tool>`): a chat app runs an MCP server once for all its chats, so one entry is one pairing and one
+     tool list for every chat; two instruments at the same time need two entries. An instrument's entry ships its
+     tools (no restart) and refuses another instrument's session **before** sending the code (labt .14: the Phenom's
+     extension was installed for the DSX and paired with it).
+   - Each entry has its own token, pins and tools (`~/.labt-client/<name>`; `default` for the entry for any
+     instrument). A computer that paired with `ls6t-client` or `phnt-client` keeps its pins (labt-client reads
+     `~/.ls6t-client`, `~/.phnt-client` once).
 2. Test the translator's old client against the new session before removing it. If it still pairs and calls tools,
    keep its installer for one release, the guides pointing at labt-client; if not, say so in the release notes and
    remove it at once.
@@ -414,7 +425,10 @@ Both instruments already run in facility mode. After the update, on each PC:
 
 ### Step 11. Documents
 
-USER_GUIDE (facility users: labt-client, the line, the window), ADMIN_GUIDE (`admin init` again after the update,
+USER_GUIDE: for facility users, point at labt's [USER_GUIDE.md](USER_GUIDE.md) for labt-client (which entry, every
+chat app, pairing, the restart, several instruments, troubleshooting) and keep only what is the instrument's own:
+what to have ready at the PC (the instrument's software open, the sample), what its studies are, its go-ahead
+questions, its limits; do not repeat labt's text (it changes with labt). ADMIN_GUIDE (`admin init` again after the update,
 the admin page, the firewall rule on the instrument's port), INSTALL (labt from its tag for developers), README
 (status, labt's version), TESTING (the facility tests at the instrument, step 13), CHANGELOG (what moved, what each
 user and admin notices, the labt version pinned), planning.md (the inventory of step 0, done).
@@ -606,7 +620,8 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 | JSON read while Windows replaces the file taken for a missing file (a second session started) | fixed | fixed |
 | Two threads writing one JSON file with the same temporary name | fixed | fixed |
 | Name lookups of the PC on every status and line (seconds each on some systems) | fixed | fixed |
-| One client for every instrument; one entry per instrument; pins kept | new | new |
+| One client for every instrument: the entry for any instrument by default, one per instrument for several at once; pins kept; another instrument's session refused before the code is sent; the restart said when needed | new | new |
+| labt's user guide for facility users (USER_GUIDE.md) | new | new |
 | The window: Always on top (kept), the line never cut, QR code, the translator's version beside labt's, the line cleared after the end | new | new |
 | The admin page: "For users" (ls6t's), the admin's own row (phnt's), every admin listed, an account's own caps | from phnt | from ls6t |
 | Limits of 0 | new | new |

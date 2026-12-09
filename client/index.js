@@ -220,6 +220,17 @@ function wrongInstrument(entry, inst) {
     `\`labt-client install --name ${t}\` (both from ${RELEASE})`;
 }
 
+// the entry for any instrument (no --name) paired with another instrument than its last (or its first): chat apps read
+// a server's tools when they start (Claude desktop ignores list_changed): the new instrument's tools after a restart
+function restartNote(before, now, name) {
+  if (INSTANCE || !now || (before && String(before).toLowerCase() === String(now).toLowerCase())) return null;
+  return `Paired with ${name || now} (${now}). This chat app may still show ` +
+    (before ? `the tools of the last instrument (${before})` : 'only pair and check_connection') +
+    `: ask the person to restart the chat app (quit it fully, then open it again) before using ${now}'s tools; the ` +
+    'pairing is kept. If the tools for this instrument (run_studies, study_status...) are already listed, no restart ' +
+    'is needed.';
+}
+
 class Unreachable extends Error {
   constructor(message, cause) { super(message); this.cause = cause; }
   get dns() { return !!this.cause && ['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL'].includes(this.cause.code); }
@@ -452,6 +463,8 @@ class Client {
       return { ok: false, error: wrongInstrument(INSTANCE, { tool: out.tool, title: out.instrument_name }) };
     }
     if (out && out.ok && out.token) {
+      const note = restartNote(this.state.tool, out.tool, out.instrument_name);
+      if (note) { out.restart_needed = true; out.note = note; }
       this.state = { address: String(address).toLowerCase(), token: out.token, user: out.user, tool: out.tool,
         instrument_name: out.instrument_name };
       delete out.token;
