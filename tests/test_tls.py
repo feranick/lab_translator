@@ -90,3 +90,26 @@ def test_a_tls_server_serves_it_and_the_fingerprint_matches(tmp_path):
     h = hashlib.sha256(der).hexdigest().upper()
     assert cert["fingerprint"].replace(":", "") == h
     assert dt.datetime.now(dt.timezone.utc) < dt.datetime.fromisoformat(cert["not_after"])
+
+
+def test_names_are_kept_and_a_slow_lookup_is_cut_short(monkeypatch):
+    """macOS runners: a lookup of the PC's own name takes 5 s; labt asks for the names on every status and line."""
+    import socket
+    import time
+    calls = []
+
+    def slow_fqdn(*a):
+        calls.append(1)
+        time.sleep(2)
+        return "slow.example"
+    monkeypatch.setattr(socket, "getfqdn", slow_fqdn)
+    monkeypatch.setattr(tls, "LOOKUP_S", 0.2)
+    t = time.monotonic()
+    a = tls.names(fresh=True)
+    assert time.monotonic() - t < 1.5                     # cut short, the host name in its place
+    assert a["fqdn"] == a["hostname"] and "127.0.0.1" in a["ips"]
+    t = time.monotonic()
+    b = tls.names()
+    assert time.monotonic() - t < 0.05 and b == a and len(calls) == 1      # kept: no second lookup
+    b["ips"].append("10.9.9.9")
+    assert "10.9.9.9" not in tls.names()["ips"]           # a copy: callers can't change the kept names

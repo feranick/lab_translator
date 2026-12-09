@@ -26,7 +26,6 @@ import sys
 import threading
 import time
 import webbrowser
-from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import __version__, store, tls, web
@@ -312,10 +311,10 @@ class Handler(web.Handler):
             return self.send_json(500, {"ok": False, "error": f"{type(e).__name__}: {e}"})
 
 
-def make_server(src, tool: str, title: str, port: int = 0) -> ThreadingHTTPServer:
+def make_server(src, tool: str, title: str, port: int = 0) -> web.LocalServer:
     hdr = tool[:1].upper() + tool[1:]
     handler = type("AdminHandler", (Handler,), {"tool": hdr, "server_version": f"{tool}-admin"})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = web.LocalServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     httpd.src, httpd.tool = src, tool
     httpd.key = secrets.token_urlsafe(18)

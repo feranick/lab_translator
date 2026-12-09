@@ -2,7 +2,6 @@
 import http.client
 import json
 import threading
-from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -28,7 +27,7 @@ class H(web.Handler):
 
 @pytest.fixture()
 def srv():
-    s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    s = web.LocalServer(("127.0.0.1", 0), H)
     t = threading.Thread(target=s.serve_forever, daemon=True)
     t.start()
     yield s.server_address[1]

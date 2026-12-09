@@ -18,6 +18,7 @@ clients keep working); `adopt_self_made` does it.
 """
 from __future__ import annotations
 
+import copy
 import datetime as _dt
 import hashlib
 import ipaddress
@@ -26,6 +27,8 @@ import re
 import socket
 import ssl
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 CERT_DAYS = 820
@@ -56,25 +59,50 @@ def primary_ip() -> str | None:
     return None
 
 
-def names() -> dict:
+NAMES_TTL_S = 60          # a PC's names seldom change; looking them up can take seconds (macOS: 5 s per lookup)
+LOOKUP_S = 3.0            # the longest one name lookup may take; past that its answer is left out
+_names: dict = {"at": 0.0, "value": None}
+_names_lock = threading.Lock()
+
+
+def _within(fn, default, limit_s=None):
+    """fn() if it answers within limit_s, else default (the lookup goes on in a daemon thread and is forgotten)."""
+    out = {"v": default}
+
+    def run():
+        try:
+            out["v"] = fn()
+        except OSError:
+            pass
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(LOOKUP_S if limit_s is None else limit_s)
+    return out["v"] if not t.is_alive() else default
+
+
+def names(fresh: bool = False) -> dict:
     """This PC's names and IPv4 addresses (loopback included: the PC's own browser): {hostname, fqdn, dns, ips,
-    primary_ip}. The certificate's names, and the Host values a server accepts."""
+    primary_ip}. The certificate's names, and the Host values a server accepts. Kept NAMES_TTL_S (fresh: look up
+    again); each lookup at most LOOKUP_S."""
+    with _names_lock:
+        if not fresh and _names["value"] is not None and time.monotonic() - _names["at"] < NAMES_TTL_S:
+            return copy.deepcopy(_names["value"])
+        v = _look_up_names()
+        _names.update(at=time.monotonic(), value=v)
+        return copy.deepcopy(v)
+
+
+def _look_up_names() -> dict:
     host = socket.gethostname()
-    try:
-        fqdn = socket.getfqdn()
-    except OSError:
-        fqdn = host
+    fqdn = _within(socket.getfqdn, host) or host
     ips: list[str] = []
     p = primary_ip()
     if p:
         ips.append(p)
     for n in {host, fqdn}:
-        try:
-            for _, _, _, _, sa in socket.getaddrinfo(n, None, socket.AF_INET):
-                if sa[0] not in ips and ip_ok(sa[0]):
-                    ips.append(sa[0])
-        except OSError:
-            pass
+        for _, _, _, _, sa in _within(lambda n=n: socket.getaddrinfo(n, None, socket.AF_INET), []):
+            if sa[0] not in ips and ip_ok(sa[0]):
+                ips.append(sa[0])
     if "127.0.0.1" not in ips:
         ips.append("127.0.0.1")
     dns = []

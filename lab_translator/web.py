@@ -23,7 +23,8 @@ from __future__ import annotations
 import hmac
 import json
 import socket
-from http.server import BaseHTTPRequestHandler
+import socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -117,6 +118,16 @@ def exclusive_bind(server) -> None:
         server.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     server.socket.bind(server.server_address)
     server.server_address = server.socket.getsockname()
+    server.server_name, server.server_port = str(server.server_address[0]), server.server_address[1]
+
+
+class LocalServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without its getfqdn() at start (macOS: seconds; nothing here reads server_name)."""
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
 
 class Handler(BaseHTTPRequestHandler):
