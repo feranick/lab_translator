@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.5, for labt 2026.12.09.19 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.6, for labt 2026.12.09.20 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -103,7 +103,9 @@ translator's: every `policy.json` stays valid); `label` and `unit` are what the 
 the policy value times `factor` is the profile's (hours in the policy, minutes in the profile: `factor=60`);
 `integer` shows and applies whole numbers; `lowers` names other profile limits this one also caps (phnt: `kv_max`
 lowers `kv_max_sensitive`). A limit of 0 is valid (labt .11): the instrument's own "none", which a policy cannot
-raise.
+raise. `lowers` reaches only keys of `profile["limits"]`: a cap nested elsewhere in the profile (ls6t's per-laser
+`profile["lasers"][k]["max_filter_pct"]`) is not lowered, so the translator's checks must take the lowest of it and
+the global limit (ls6t's do), or lower it themselves.
 
 ### 3.2 `Facility` (`lab_translator.facility`)
 
@@ -240,7 +242,8 @@ and import it from nowhere). dsxt: `dsx_translator/facility.py` (Appendix A.1).
    `live_exclude` for what matches but is not live; the profile's file is never live. `admin init` copies an
    account's live files into `live\` (labt .17; before, it dropped them: ls6t found it). A lock or cache that
    must not be carried from an account's folder goes in `init_skip` (dsxt: `lock.json`). Check: `FAC.is_live(n)`
-   for every name the translator writes.
+   for every name the translator writes; it is also True for what labt keeps in `live\` itself (`instrument.lock`,
+   `panel`, `session.json`, `panel_codes.json`: labt .20), which `admin init` never carries from an account.
 
 Check, with a test: `FAC.instrument_max(profile.default())` gives every policy key with the profile's value;
 `FAC.default_policy(prof)` passes `FAC.check_policy`; an existing `policy.json` from the instrument PC (copy one into

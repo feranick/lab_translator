@@ -58,7 +58,9 @@ TOP_KEYS = ("version", "limits", "defaults", "users", "admins", "updated", "upda
 SID_ADMINS, SID_SYSTEM, SID_USERS, SID_CREATOR = "*S-1-5-32-544", "*S-1-5-18", "*S-1-5-32-545", "*S-1-3-0"
 # never copied from an account's folder into a new facility folder: live files, locks, what init makes itself
 INIT_SKIP = {"instrument.lock", "panel", "live", "tls", "facility.json", "policy.json", "policy_log.jsonl", "usage",
-             "session.json", "session_end.json"}
+             "session.json", "session_end.json", "panel_codes.json"}
+# what labt itself keeps in live\ (each also as sim_<name>): live, but never carried from an account's folder
+LABT_LIVE = {"instrument.lock", "panel", "session.json", "panel_codes.json"}
 CSV_BASE = ("type", "user", "request", "start", "end", "minutes", "acquisition_s")
 CSV_TAIL = ("kinds", "studies", "outcome")
 
@@ -443,10 +445,13 @@ class Facility:
 
     # ------------------------------------------------------------ the folder
     def is_live(self, name: str) -> bool:
-        """A top-level name of the facility folder (or an account's) that changes while the instrument runs: one of
-        `Instrument.live_names` (names or glob patterns; also as sim_<name>), not one of `live_exclude`, never the
-        profile's file nor what the facility folder holds of its own (policy, usage, tls...)."""
+        """A top-level name of the facility folder (or an account's) that changes while the instrument runs: labt's own
+        (LABT_LIVE: the lock, the panel, the session's record and its panel codes), or one of `Instrument.live_names`
+        (names or glob patterns; also as sim_<name>) not in `live_exclude`; never the profile's file nor what the
+        facility folder holds of its own (policy, usage, tls...)."""
         base = name.removeprefix("sim_")
+        if base in LABT_LIVE:
+            return True              # ls6t (2026-12-09): reported not live, though migrate_live moves them to live\
         if name in INIT_SKIP or base in INIT_SKIP or base in ("live", "tls", "usage"):
             return False
         never = set(self.inst.live_exclude)
@@ -472,10 +477,9 @@ class Facility:
             if old.is_dir() and not (f / "tls").exists():
                 shutil.move(str(old), str(f / "tls"))
                 moved.append("tls")
-        fixed = {"instrument.lock", "panel", "session.json"}
         names = sorted({p.name for p in f.iterdir()} if f.exists() else set())
         for n in names:
-            if self.is_live(n) or n in fixed or n.removeprefix("sim_") in fixed:
+            if self.is_live(n):
                 src, dst = f / n, live / n
                 if src.exists() and not dst.exists():
                     shutil.move(str(src), str(dst))

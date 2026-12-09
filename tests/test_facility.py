@@ -234,3 +234,17 @@ def test_migrate_live_moves_by_pattern_and_leaves_the_policy(inst):
     moved = fac.migrate_live()
     assert "spot.json" in moved and (root / "live" / "spot.json").exists()
     assert (root / "policy.json").exists() and (root / "facility.json").exists()
+
+
+def test_labts_own_live_names_are_live_and_not_carried(inst):
+    """ls6t (2026-12-09): is_live said False for the lock and the panel, which migrate_live moves into live\\."""
+    fac = F.Facility(inst)
+    for n in ("instrument.lock", "panel", "session.json", "panel_codes.json", "sim_instrument.lock", "sim_panel"):
+        assert fac.is_live(n), n
+    for n in ("policy.json", "facility.json", "session_end.json", "usage", "tls", "live"):
+        assert not fac.is_live(n), n
+    (inst.home() / "instrument.lock").write_text("old")
+    (inst.home() / "session.json").write_text("{}")
+    fac.init()
+    live = inst.state["facility"] / "live"
+    assert not (live / "instrument.lock").exists() and not (live / "session.json").exists()   # never carried
