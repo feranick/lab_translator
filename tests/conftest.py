@@ -4,6 +4,7 @@ import json
 import pytest
 
 from lab_translator import facility as F
+from lab_translator import sessions
 from lab_translator.instrument import Instrument, Limit
 
 PROFILE = {"limits": {"z_travel_um": 3000, "series_count_max": 50, "max_minutes": 240, "kv_max": 20,
@@ -37,3 +38,26 @@ def fac(inst, monkeypatch):
     (inst.home() / "profile.json").write_text("{}")
     f.init()
     return f
+
+
+@pytest.fixture()
+def sess(fac, inst, monkeypatch):
+    """A session of the fake instrument over HTTPS on 127.0.0.1, with two tools."""
+    def study_format() -> dict:
+        """The format."""
+        return {"kinds": ["image"]}
+
+    def run_studies(studies: dict) -> dict:
+        """Runs."""
+        return {"ok": True, "request": "r1"}
+
+    inst.tools = sessions.FunctionTools({"study_format": study_format, "run_studies": run_studies})
+    inst.instrument_name = lambda: "FAKE-1"
+    inst.port = 0
+    monkeypatch.setattr(sessions, "END_ANSWER_S", 0.1)
+    s = sessions.Session(fac, network_host="127.0.0.1")
+    s.serve_in_background()
+    yield s
+    if not s.ended:
+        s.end("test over")
+    s.close(wait=False)

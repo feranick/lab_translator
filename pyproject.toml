@@ -26,6 +26,9 @@ labt-client = "lab_translator.client:main"
 [tool.setuptools]
 packages = ["lab_translator"]
 
+[tool.setuptools.package-data]
+lab_translator = ["client_tools/*.json"]
+
 [tool.setuptools.dynamic]
 version = { attr = "lab_translator.__version__" }
 

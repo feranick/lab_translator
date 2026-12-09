@@ -1,0 +1,131 @@
+"""labt-client against a real labt session over HTTPS on 127.0.0.1 (the fake instrument)."""
+import io
+import json
+import threading
+import time
+
+import pytest
+
+from lab_translator import client as C
+
+
+@pytest.fixture()
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "userhome"))
+    monkeypatch.delenv("LABT_CLIENT_DIR", raising=False)
+    monkeypatch.setattr(C, "NAME", "fake")
+    return tmp_path / "userhome"
+
+
+def parts(s):
+    addr, code, fp = s.line().split(" ")
+    return addr, code, fp
+
+
+def test_pair_then_forward(home, sess):
+    cl = C.Client()
+    names = [t["name"] for t in cl.tools()]
+    assert names[:2] == ["pair", "check_connection"]
+    assert json.loads(cl.call("run_studies", {"studies": {}})["content"][0]["text"])["error"].startswith("pair first")
+    addr, code, fp = parts(sess)
+    out = cl.pair(addr, code.lower(), fp)
+    assert out["ok"] and out["instrument_name"] == "FAKE-1" and out["tool"] == "fake" and "token" not in out
+    assert cl.paired() and (home / ".labt-client" / "fake" / "session.json").exists()
+    assert {"study_format", "run_studies"} <= {t["name"] for t in cl.tools()}
+    r = cl.call("run_studies", {"studies": {"a": {}}})
+    assert json.loads(r["content"][0]["text"])["request"] == "r1"
+    assert C.Client().paired()                                  # an app restart keeps the token
+
+
+def test_a_wrong_fingerprint_sends_nothing(home, sess):
+    addr, code, fp = parts(sess)
+    wrong = ("0" if fp[0] != "0" else "1") + fp[1:]
+    out = C.Client().pair(addr, code, wrong)
+    assert not out["ok"] and "the code was NOT sent" in out["error"]
+    assert sess.codes.state()["live"] and sess.codes._read().get("wrong", 0) == 0     # nothing reached the PC
+
+
+def test_check_connection(home, sess):
+    r = C.Client().check(parts(sess)[0])
+    assert r["ok"] and r["wrong_fingerprint_refused"] and r["fingerprint"] == parts(sess)[2]
+
+
+def test_a_changed_certificate_is_refused(home, sess):
+    cl = C.Client()
+    addr, code, fp = parts(sess)
+    assert cl.pair(addr, code, fp)["ok"]
+    cl.pins[C._pin_key(addr)] = "AB" * 32
+    r = cl.call("study_format", {})
+    assert r["isError"] and "changed since this computer last paired" in r["content"][0]["text"]
+
+
+def test_the_end_drops_the_token(home, sess):
+    cl = C.Client()
+    addr, code, fp = parts(sess)
+    assert cl.pair(addr, code, fp)["ok"]
+    sess.end("ended at the Fake")
+    r = cl.call("study_format", {})
+    assert r["isError"] and "ended at the Fake" in r["content"][0]["text"]
+    assert not cl.paired() and cl.state.get("tool") == "fake"          # the instrument stays known
+
+
+def test_wrong_and_used_codes_say_why(home, sess):
+    addr, code, fp = parts(sess)
+    out = C.Client().pair(addr, "AAAA-AAAA", fp)
+    assert not out["ok"] and "not the code" in out["error"]
+    assert C.Client().pair(addr, code, fp)["ok"]
+    out = C.Client().pair(addr, code, fp)
+    assert not out["ok"] and "used already" in out["error"]
+
+
+def test_a_newer_session_asks_for_an_update(home, sess, monkeypatch):
+    monkeypatch.setattr(C, "LABT_PROTOCOL", 0)
+    addr, code, fp = parts(sess)
+    out = C.Client().pair(addr, code, fp)
+    assert not out["ok"] and "update labt-client" in out["error"]
+
+
+@pytest.mark.parametrize("address,why", [("not an address:x", "not an address"),
+                                          ("127.0.0.1:1", "which is this computer")])
+def test_plain_messages(home, address, why):
+    out = C.Client().pair(address, "K7QM-3XRA", "9591-194B-40A5-66F9")
+    assert not out["ok"] and why in out["error"]
+
+
+def test_shipped_tools_before_the_first_pairing(home, monkeypatch):
+    monkeypatch.setattr(C, "NAME", "phnt")
+    names = [t["name"] for t in C.Client().tools()]
+    assert names[:2] == ["pair", "check_connection"] and "study_format" in names and "holder_map" in names
+
+
+def test_pins_of_phnts_own_client_are_kept(home, monkeypatch):
+    old = home / ".phnt-client"
+    old.mkdir(parents=True)
+    (old / "pins.json").write_text(json.dumps({"sem-pc:8773": "AB" * 32}))
+    monkeypatch.setattr(C, "NAME", "phnt")
+    assert C.Client().pins == {"sem-pc:8773": "AB" * 32}
+
+
+def test_stdio(home, sess):
+    addr, code, fp = parts(sess)
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "pair", "arguments": {"address": addr, "code": code, "fingerprint": fp}}}]
+    out = io.StringIO()
+    th = threading.Thread(target=C.serve, args=(io.StringIO("\n".join(json.dumps(m) for m in msgs) + "\n"), out))
+    th.start()
+    th.join(10)
+    for _ in range(100):
+        lines = [json.loads(x) for x in out.getvalue().splitlines() if x.strip()]
+        if sum(1 for x in lines if "id" in x) >= 2:
+            break
+        time.sleep(0.05)
+    by_id = {x.get("id"): x for x in lines if "id" in x}
+    assert by_id[1]["result"]["serverInfo"]["name"] == "labt-client-fake"
+    assert json.loads(by_id[2]["result"]["content"][0]["text"])["ok"]
+    assert any(x.get("method") == "notifications/tools/list_changed" for x in lines)
+
+
+def test_main_usage():
+    assert C.main(["--name", "bad name"]) == 2 and C.main(["what"]) == 2

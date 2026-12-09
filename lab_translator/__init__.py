@@ -11,8 +11,9 @@ dsxt (DSX1000). See planning.md.
   netpanel  the HTTPS server on the session port: /mcp and the browser panel opened with a one-time link
   sessions  a facility session: pairing, the token, /mcp with the translator's own tools, the end, usage
   sessionui the session window (Tk): the line, its QR code, the instrument and the request, STOP, Always on top
+  client    labt-client: a facility user's chat app to a session (standard library only; client/index.js in Node)
 
 A translator pins one labt version; labt never imports a translator (it is given an `Instrument` description).
 """
-__version__ = "2026.12.09.4"
+__version__ = "2026.12.09.5"
 PROTOCOL = 1            # the client <-> session wire (pair, the bearer token, /mcp): a change tells either to update
