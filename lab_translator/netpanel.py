@@ -6,7 +6,9 @@ other computers opened with a one-time link (the merge of ls6t's and phnt's netp
   * The Host must name this PC (its names and addresses: no DNS rebinding), else 403.
   * POST /mcp goes to the session (`mcp.handle_mcp(headers, raw) -> (status, headers, body)`); with no session, a
     JSON-RPC error that says so (the panel alone answered).
-  * The panel (optional, `panel`: page(), view(), stop(request), answer(request, yes)): GET /?code=XXXXXXXX with a
+  * The panel (optional, `panel`: page(), view(query), stop(request), answer(request, yes); view's query is the
+    GET /view query string as a dict, e.g. {"have": key} so the panel need not send a picture again (phnt); a
+    view() without the argument is called without it): GET /?code=XXXXXXXX with a
     valid one-time code sets a session cookie (Secure, HttpOnly, SameSite=Lax: Strict is dropped on the redirect
     after a link opened from the chat app; 12 h or until the server restarts) and redirects to / so the code leaves
     the address bar; a wrong code waits 1 s and gets a plain page; without the cookie nothing about the instrument is
@@ -15,6 +17,7 @@ other computers opened with a one-time link (the merge of ls6t's and phnt's netp
 """
 from __future__ import annotations
 
+import inspect
 import os
 import secrets
 import socket
@@ -90,7 +93,8 @@ class NetHandler(web.Handler):
         if url.path == "/":
             return self.send_body(200, p.page().encode("utf-8"), "text/html; charset=utf-8")
         if url.path == "/view":
-            return self.send_json(200, p.view())
+            q = {k: v[0] for k, v in parse_qs(url.query).items() if v}
+            return self.send_json(200, p.view(q) if _takes_query(p.view) else p.view())
         self.send_body(404, b"not found", "text/plain")
 
     def do_POST(self):
@@ -130,6 +134,13 @@ class NetHandler(web.Handler):
             code, extra, body = 500, {}, f"{type(e).__name__}: {e}".encode()
         ctype = "application/json" if body[:1] in (b"{", b"[") else "text/plain"
         self.send_body(code, body, ctype, extra)
+
+
+def _takes_query(fn) -> bool:
+    try:
+        return len(inspect.signature(fn).parameters) >= 1
+    except (TypeError, ValueError):
+        return False
 
 
 class Server(ThreadingHTTPServer):

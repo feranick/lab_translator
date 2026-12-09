@@ -147,6 +147,7 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 |---|---|---|
 | ls6t | `admin init` dropped an account's live files; `live_names` as patterns; a session tool's time limit; the pin and labt's installation | v3 (labt .17, code) |
 | phnt | `spot_max` also lowers `spot_max_sensitive`; the title stays "the Phenom" (its refusals' words); `point_times.json` is live | v4 (labt .18, no code) |
+| phnt | the session's panel codes only in its own process (the MCP server over SSH could not make a link the session accepts): in `live\panel_codes.json`, `sessions.panel_link(fac)`; the panel's `view(query)` (`?have=<key>`, no PNG sent again each second) | v5 (labt .19, code) |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 

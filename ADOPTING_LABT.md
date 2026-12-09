@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.4, for labt 2026.12.09.17 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.5, for labt 2026.12.09.19 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -168,7 +168,8 @@ display.
 
 | Module | A translator calls |
 |---|---|
-| `netpanel` | `access(status_dir, code_file)` for a `panel_access` tool (the one-time link to the browser panel); `make_server(...)` is called by `Session`. The browser panel's own interface: `page()`, `view()`, `stop(request)`, `answer(request, yes)` |
+| `netpanel` | `make_server(...)` is called by `Session`. The browser panel's own interface: `page()`, `view(query)` (the GET /view query string as a dict, e.g. `{"have": key}`; a `view()` without the argument still works), `stop(request)`, `answer(request, yes)` (labt .19) |
+| `sessions.panel_link(fac)`, `Session.panel_link()` | the browser panel's one-time link for the session running on the PC, from **any** of its processes: the session's server keeps the panel's codes in `live\panel_codes.json` (hashes only), so the MCP server over SSH can make a link it accepts (labt .19; phnt found it) |
 | `adminpanel` | `main(fac, ssh=None, port=0, open_browser=True, remote=None)` (`<tool> admin [--ssh]`), `feed(Local(fac))` (`<tool> admin-feed`) |
 | `tls` | `ensure_cert(folder, tool)` (as `make_cert` for `init`), `adopt_self_made(folder, tool)` (phnt's `cert.pem`), `firewall_command(rule, port)`, `firewall_rule_present(port, rules)`, `names()`, `short_fingerprint` |
 | `web` | `Handler` (the base of any server: headers, bounded JSON, Host/Origin/key checks), `LocalServer`, `exclusive_bind`, `BodyError`, `content_length`, `json_object`, `split_host`, `origin_ok`, `key_ok`, `local_host_ok` (replaces `http_util`) |
@@ -319,7 +320,8 @@ written twice, once for the MCP server and once for the session. labt serves the
      passes the MCP server's content through (`MCPTools` returns the image and text content as the server makes
      them), so the MCP tool must return both the image and the text;
    - `run_studies(studies, survey="")`: the survey argument must be on the MCP tool;
-   - `panel_access`: the link to the browser panel (`netpanel.access(...)` from labt);
+   - `panel_access`: the link to the browser panel (`sessions.panel_link(FAC)` from labt, which works from the
+     session's process and from the MCP server over SSH alike);
    - docstrings: the session's said "this account's"; the MCP tool's text is what the user's chat now reads.
 3. `api.run_studies` (and phnt's survey start): `s = sessions.active()`; when it runs and has not ended,
    `s.check_request(minutes)` before starting (refuse with its reason), `s.note_request(id)` after; keep phnt's
@@ -380,9 +382,10 @@ during a request and after End session.
 
 ### Step 6. The network: `/mcp`, the browser panel, `http_util`
 
-1. labt's `netpanel` serves `/mcp` (started by `Session`) and, if given a browser `panel` (`page()`, `view()`,
-   `stop()`, `answer()`), the panel for other computers through a one-time link. `panel_access` (the MCP tool)
-   becomes `netpanel.access(FAC.live_dir(), code_file)`.
+1. labt's `netpanel` serves `/mcp` (started by `Session`) and, if given a browser `panel` (`page()`,
+   `view(query)`, `stop()`, `answer()`), the panel for other computers through a one-time link. `panel_access` (the
+   MCP tool) becomes `sessions.panel_link(FAC)`. `view` gets the page's query string (`?have=<key>`: phnt's page
+   tells the server which picture it already has, so the latest PNG is not sent again each second).
 2. A translator's other servers (ls6t's `webpanel.py`, phnt's `webpanel.py`: the operator panel on 127.0.0.1 or
    over SSH) stay in the translator, rebuilt on `lab_translator.web`: `web.Handler` (headers, bounded JSON bodies,
    Host/Origin/key checks), `web.LocalServer`, `web.exclusive_bind`. `http_util` maps one to one (section 5.2, 6.2);
@@ -542,7 +545,7 @@ confirm.
 | `facility.LIMITS`, `LIMIT_TEXT`, `DEFAULTS`, `USER_KEYS`, `POLICY_VERSION` | the `Limit` list, `default_kinds`; labt's `USER_KEYS`, `VERSION` (the same keys) |
 | `http_util as HU` (in `webpanel.py`) | `lab_translator.web` |
 | `netpanel.DEFAULT_PORT` | `INSTRUMENT.port` |
-| `netpanel.access()` | `lab_translator.netpanel.access(FAC.live_dir(), code_file)` |
+| `netpanel.access()` | `lab_translator.sessions.panel_link(FAC)` |
 | `adminpanel.serve(LocalAdmin(), ...)`, `RemoteAdmin(ssh, cmd)`, `_can_view()` | `adminpanel.main(FAC, ssh=..., port=..., open_browser=..., remote=cmd)` (labt checks who may view) |
 | `sessionui.main(port, network_host)` | `sessionui.main(lambda: Session(FAC, port, network_host), Panel())` |
 | `sessions.run_console(port, network_host)` | `sessions.run_console(FAC, port, network_host, Panel())` |
@@ -612,7 +615,7 @@ title stays "the Phenom", the spot's sensitive twin, and `point_times.json` amon
 | `facility.access`, `is_user`, `for_request`, `status`, `policy_for_request`, `apply_limits`, `record_usage`, `request_usage`, `load_policy`, `save_policy`, `acl_plan`, `apply_acls`, `init` | `FAC.<same>` (phnt's are the ones labt took most from) |
 | `facility.LIMITS`, `LIMIT_LABELS`, `INT_LIMITS`, `KINDS`, `DEFAULTS` | the `Limit` list, `kinds`, `default_kinds` |
 | `netpanel.PORT` | `INSTRUMENT.port` |
-| `netpanel.access()` (`panel-code`, `panel_access`) | `lab_translator.netpanel.access(FAC.live_dir(), code_file)` |
+| `netpanel.access()` (`panel-code`, `panel_access`) | `lab_translator.sessions.panel_link(FAC)` |
 | `http_util` (in `webpanel.py`) | `lab_translator.web` |
 | `adminpanel.main(ssh, port, open_browser, remote)` | `adminpanel.main(FAC, ssh, port, open_browser, remote)` |
 | `sessionui.main(port, network_host)`, `sessions.run_console(port, network_host)` | step 5 |

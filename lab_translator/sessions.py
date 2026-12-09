@@ -46,6 +46,7 @@ DEFAULT_SESSION_H = 4.0
 ADMIN_SESSION_H = 12.0
 GRACE_S = 30 * 60.0
 END_ANSWER_S = 8.0
+PANEL_CODES = "panel_codes.json"
 # The longest a translator's tool may take to answer in a session (its waits: wait_s, polling): labt-client gives up
 # on a call after 70 s (client.TIMEOUT_S), and /mcp answers with JSON only, so progress notices a tool sends
 # (ctx.report_progress) do not reach the chat. A translator caps its waits to this when sessions.active() is set
@@ -185,6 +186,11 @@ class Files:
     def end_path(self):
         return self.fac.folder() / "session_end.json"
 
+    def panel_codes_path(self):
+        """The browser panel's one-time codes, shared by the session's server and any process of the PC that makes
+        a link (the MCP server over SSH: phnt 2026-12-09). Only the codes' hashes are kept."""
+        return self.fac.live_dir() / PANEL_CODES
+
     def current(self) -> dict | None:
         """The session running on this PC (session.json, its process alive), or None. One left by a process that
         is gone (a log-off) is cleared, with its usage line."""
@@ -295,7 +301,7 @@ class Session:
         if serve:
             from . import netpanel
             self.server = netpanel.make_server(t, fac.tls_dir(), fac.live_dir(), self.port, mcp=self, panel=panel,
-                                               link_host=network_host)
+                                               code_file=self.files.panel_codes_path(), link_host=network_host)
             self.port = self.server.port
             self.fingerprint = self.server.cert["fingerprint"]
         else:
@@ -332,6 +338,10 @@ class Session:
         return h if h and norm(h.get("user")) == norm(self.user) else None
 
     # ---- the line and the code
+    def panel_link(self) -> dict:
+        """The browser panel's one-time link (as the module's panel_link)."""
+        return panel_link(self.fac)
+
     def new_code(self) -> str:
         with self.lock:
             self.code = self.codes.new()
@@ -570,6 +580,13 @@ class Session:
         if self.inst.tools is None:
             return text(f"no tool {name!r}", error=True)
         return self.inst.tools.call(name, args)
+
+
+def panel_link(fac: Facility) -> dict:
+    """The browser panel's one-time link for the session running on this PC, from any of its processes (the session
+    itself, or the translator's MCP server over SSH): {ok, link, url, link_valid_s, fingerprint, note}, or why not."""
+    from . import netpanel
+    return netpanel.access(fac.live_dir(), Files(fac).panel_codes_path())
 
 
 def run_console(fac: Facility, port: int | None = None, network_host: str | None = None, panel=None) -> int:
