@@ -122,6 +122,14 @@ single programs and the curl script.
 5. Tests: the translator keeps its instrument tests; labt's facility tests move out.
 6. At the instrument: the facility tests of TESTING (pairing, limits, End session, admin page, usage CSV).
 
+### Found while merging (for the white paper: what each translator gains by moving)
+
+| Found | In | labt |
+|---|---|---|
+| A refusal's account name (`DOMAIN\\user`) used as a regular-expression replacement: `\\a`, `\\n`... in a name became control characters | phnt `facility.user_errors` | 2026.12.09.2: replaced by a function |
+| A self-made certificate kept as `cert.pem`, the name of a person's own: never renewed, never checked for the PC's names | phnt `netpanel.ensure_cert` | 2026.12.09.1: `<tool>-cert.pem`; `tls.adopt_self_made` keeps its fingerprint |
+| Session files in the facility folder's root, writable by users | ls6t | 2026.12.09.2: in `live\\` (phnt's), moved by `migrate_live` |
+
 ## 10. Decisions (Nicola, 2026-12-09)
 
 1. **One labt-client for every instrument**: yes. Each instrument has a PC of its own (no PC is shared between

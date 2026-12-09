@@ -1,0 +1,39 @@
+"""A small fake instrument for labt's own tests: labt is tested without any translator."""
+import json
+
+import pytest
+
+from lab_translator import facility as F
+from lab_translator.instrument import Instrument, Limit
+
+PROFILE = {"limits": {"z_travel_um": 3000, "series_count_max": 50, "max_minutes": 240, "kv_max": 20,
+                      "kv_max_sensitive": 15}}
+
+
+@pytest.fixture()
+def inst(tmp_path, monkeypatch):
+    monkeypatch.delenv("FAKE_ACCESS", raising=False)
+    home, fac = tmp_path / "home", tmp_path / "facility"
+    home.mkdir()
+    state = {"profile": json.loads(json.dumps(PROFILE)), "facility": fac}
+    i = Instrument(
+        tool="fake", title="the Fake", prefix="FAKE", port=8999,
+        home=lambda: home, facility_dir=lambda: state["facility"], profile=lambda: state["profile"],
+        limits=[Limit("z_range_um_max", "largest 3D range", "um", "z_travel_um"),
+                Limit("series_count_max", "most images in a series", "", "series_count_max", integer=True),
+                Limit("kv_max", "highest kV", "kV", "kv_max", lowers=("kv_max_sensitive",)),
+                Limit("request_hours_max", "longest request", "h", "max_minutes", factor=60.0)],
+        kinds=("image", "focus", "efi", "series"), default_kinds=("image", "focus"),
+        live_names=("calibration.json",), usage_columns=("beam_on_s",))
+    i.state = state
+    return i
+
+
+@pytest.fixture()
+def fac(inst, monkeypatch):
+    """A facility folder made by `admin init`, as its owner (an admin on Linux/macOS: the folder's owner)."""
+    f = F.Facility(inst)
+    (inst.home() / "calibration.json").write_text("{}")
+    (inst.home() / "profile.json").write_text("{}")
+    f.init()
+    return f
