@@ -1,0 +1,7 @@
+# Changelog
+
+Versions are YYYY.MM.DD.N. Each says what a translator must change, if anything.
+
+| Version | What and why |
+|---|---|
+| 2026.12.09.1 | **The repository and the first module group.** labt is the merge of ls6t's and phnt's facility code (planning.md: a week after phnt ported ls6t's user mode the copies differed in hundreds of lines per module, each with fixes the other lacked), to be used by dsxt first, then by ls6t and phnt through a white paper. `web`: ls6t's handler base (BodyError, the bounded body, the key in the path) with phnt's HSTS on HTTPS, `exclusive_bind`, IPv6 loopback and the key in `?k=` or a header; the header names follow the tool (`X-Labt` by default); an Origin must match host and port. `tls`: ls6t's certificate (renewed for a missing name, 30 days before its end, or unreadable; atomic writes; the port matched as a whole number in the firewall check), the line's host (phnt's `.local` rule with ls6t's primary address), `short_fingerprint`, `fingerprint_matches`, `server_context` (TLS 1.2 at least), `adopt_self_made` (phnt's self-made `cert.pem` would otherwise be taken for a person's own and never renewed). `codes`: one class for phnt's in-process codes and ls6t's file shared under a lock; codes typed in any case with or without dashes (phnt); "void" after the fifth wrong try. Decisions (planning.md 10): one labt-client for every instrument, each translator keeps its port (dsxt 8873), releases on GitHub. 32 tests |

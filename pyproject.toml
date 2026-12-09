@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lab-translator"
+dynamic = ["version"]
+description = "labt: the facility layer shared by the lab translators (ls6t, phnt, dsxt): policy and limits, paired sessions over HTTPS, the admin page, labt-client"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Nicola Ferralis", email = "ferralis@generalflash.com" }]
+license = { text = "MIT" }
+dependencies = [
+    "cryptography>=41",            # the session's TLS certificate
+    "segno>=1.5",                  # the QR code in the session window
+    "psutil>=5.9",                 # processes: the installer's request to end, the SSH connection's end
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]                 # the session's /mcp (the translator has it already)
+test = ["pytest>=7"]
+
+[project.scripts]
+labt-client = "lab_translator.client:main"
+
+[tool.setuptools]
+packages = ["lab_translator"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lab_translator.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

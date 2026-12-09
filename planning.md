@@ -1,0 +1,134 @@
+# labt (lab_translator): the facility layer shared by the lab translators
+
+Version of this document: 2026.12.09.1. Author: Nicola Ferralis.
+
+labt is the part of ls6t (Raman, LabSpec), phnt (Phenom XL) and dsxt (DSX1000) that lets facility users drive the
+instrument from their own chat app, under limits an admin sets. It is a Python package (`lab_translator`, imported as
+`labt`), a Node client, and the client's installers, released from its own repository with YYYY.MM.DD.N tags. Each
+translator pins a labt version in its `pyproject.toml`; its installer bundles it like any dependency.
+
+Order: (1) labt, from the merge of ls6t's and phnt's code; (2) dsxt adopts it and is tested at the DSX; (3) a white
+paper (the migration guide, section 9 of this document grown) that the phnt and ls6t development chats follow, each
+in the same steps. ls6t and phnt are not changed until (3).
+
+## 1. Why
+
+ls6t built the facility user mode on 2026-12-01..03; phnt ported it on 2026-12-03..04. A week later the copies
+differ in 100s of lines per module even with the tool names masked (facility 1,015 differing lines, sessions 1,162,
+adminpanel 890, netpanel 926, http_util 228, client 131, the Node client 725), and each has fixes the other lacks.
+ls6t's own audit (2026-12-03) found its three web servers had drifted from each other the same way. dsxt would be a
+third copy. One copy, tested once, fixed once.
+
+## 2. What labt holds, and what stays in each translator
+
+| labt module | What | From |
+|---|---|---|
+| `labt.http` | the response headers (no cache, nosniff, no framing, no referrer, CSP; HSTS on HTTPS), bounded JSON bodies (400 / 413 and the connection closed), loopback Host and key checks, POST checks (custom header, same Origin), exclusive bind | ls6t's (fuller: BodyError, Handler base) + phnt's `exclusive_bind`, `send_json` |
+| `labt.tls` | the PC's names and IPs, the self-signed EC P-256 certificate (820 days; a person's own cert.pem/key.pem used as is), its fingerprint, the firewall command and check | ls6t's netpanel (SANs checked, made again when a name is missing or within 30 days of its end, the port matched as a number) |
+| `labt.codes` | one-time codes: 8 characters without look-alikes, 5 minutes, one use, 5 tries, only the SHA-256 stored, shared between processes under a lock | ls6t's `_pairing_locked` + phnt's `norm_code` |
+| `labt.facility` | the facility folder and its `live\` folder, modes (single / admin / user, `<PREFIX>_ACCESS=user`), identity from Windows, the policy (check, load with a cache that keeps only good reads, save: elevated, atomic, logged, ACLs set again), effective limits, the refusal texts, the usage log and CSV, `admin init`, ACL plan | merge: phnt's `live\` folder, `migrate_live`, cache of good reads only, `status`, `user_errors`; ls6t's policy cache from its audit, `known_users` |
+| `labt.sessions` | `<tool> session`: one session on the PC, refused while another account's session or request holds the instrument; pairing (code -> token: 32 random bytes, hash kept, one chat at a time, revoked at the end); `/mcp` over HTTPS (Streamable HTTP, JSON responses, POST only, 401 for a bad token, a definite answer for a few seconds after the end); the longest session (policy), the grace after a running request (30 min), unsupervised runs; End session (window, admin page through its own `session_end.json`, process end); a session id of its own; usage lines | merge: phnt's `session_end.json` (ls6t lost end requests written into session.json), session ids (two sessions in one ms), `reach_check`, `ended_info`; ls6t's `run_console` and request-level fields |
+| `labt.sessionui` | the session window (Tk): who has the instrument and until when, the line with Copy / New code / time left / QR code, paired or not, **the translator's instrument box**, the request with Yes/No (left) and STOP (large, red, no confirmation), a message line, End session (asks), the lock-the-screen note | merge (same layout in both, from ls6t's field tests) |
+| `labt.netpanel` | the browser panel for other computers (HTTPS, a one-time link, cookie session) and the server that also carries `/mcp` | phnt's (shorter, on `labt.http`) + ls6t's `web.json` and firewall notes |
+| `labt.adminpanel` | the admin page: Limits, Defaults, Users, Admins, Session (End), Usage (filters, CSV), For users, Changes; on the PC (elevated) or `--ssh` from the admin's computer (one SSH connection, nothing new listens) | merge: phnt's admin's own row; ls6t's "For users" section |
+| `labt.client` | the Python client (stdio MCP <-> the session's `/mcp`): certificate checked before the code is sent, token kept while the session lasts, fingerprints pinned per host:port, the PC's tools listed before pairing, plain messages, `check ADDRESS` | phnt's (later: `instructions`, loopback, `_unreachable`) |
+| `labt.appconfig` | writing and removing the MCP entry in the chat apps of a computer (Claude desktop, Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic): backed up, unreadable files left alone | ls6t's `clients.py` (phnt has only `connect.py`) |
+| `labt.lifecycle` | the installer's request to end (`dsxt-exit`-style marker), `watch_exit`, `watch_parents` (end with the SSH connection that started the MCP server) | dsxt's (phnt's + the parent watch, 2026.12.09.8) |
+| `client/` (Node) | `index.js`: the same client for Claude desktop (.mcpb, under Claude's own Node) and other apps (one script); built as one program with no Node needed | merge of both `mcpb/server/index.js` (they change together with `labt.client`: one test suite runs both) |
+| `installer/` | `labt-client-setup.exe` (NSIS), `install-labt-client.sh` (macOS, Linux), `build_mcpb.py`, `build_client_exe.py`, CI that builds and releases them | merge |
+
+Stays in each translator: the instrument (bridge, runner, lock, requests), the study format and validation, the MCP
+tools themselves, what the instrument box shows, the installer of the instrument PC (it bundles labt).
+
+## 3. How a translator plugs in: one `Instrument` description
+
+labt never imports a translator. The translator passes one object:
+
+```python
+labt.Instrument(
+    tool="dsxt", title="Olympus DSX1000 (DSX10-UZH)", prefix="DSXT",       # names, titles, environment variables
+    package="dsx_translator", port=8873,                                   # the session's HTTPS port (ls6t 8643, phnt 8773)
+    paths=Paths(home=..., out=..., facility=..., live=...),                # config.*
+    limits=[Limit("z_range_um_max", "largest 3D range", "um", profile_key="limits.z_travel_um"),
+            Limit("series_count_max", "most images in a series", ""), ...,
+            Limit("request_hours_max", "longest request", "h", profile_key="limits.max_minutes", factor=60)],
+    kinds=("image", "focus", "efi", "series", "calibration", "measure"),
+    default_kinds=("image", "focus", "measure"),
+    profile=load_profile,                       # -> dict (the instrument's own maxima under "limits")
+    apply_limits=apply_limits,                  # (profile copy, effective limits) -> profile the validator uses
+    lock=LockView(holder=lock.holder, pid_alive=lock.pid_alive),
+    mcp=build_mcp_server,                       # -> the translator's FastMCP server (user mode)
+    user_tools=("study_format", "validate_studies", "run_studies", "study_status", "confirm", "cancel", "jobs",
+                "instrument", "get_image"),
+    instrument_box=status_box,                  # the session window's / panel's box: rows (label, text, colour)
+    request_view=request_view, answer=answer, stop=stop,                     # the request with Yes/No and STOP
+    usage_extra=lambda request: {},             # extra usage columns (phnt: beam-on time)
+)
+```
+
+The biggest simplification: ls6t and phnt each hand-wrote a wrapper per tool for the session (`_t_run_studies`,
+`_t_get_image`, ... 15-22 of them) next to the same tools in `mcp_server.py`, so every new tool was added twice.
+labt serves the translator's own MCP tools (the FastMCP server's registry, filtered by `user_tools`), with the
+account's effective limits applied around each call. A new tool needs no labt change and no client change.
+
+## 4. One client for every instrument: labt-client
+
+A facility user installs `labt-client` once (the .mcpb in Claude desktop, or the setup / the curl line that adds
+it to their chat apps). Each instrument is an entry of its own, named after it (`dsxt`, `phnt`, `ls6t`), so the
+tools of two instruments never mix; `labt-client install --name dsxt` adds one (phnt's `--name`). The line from a
+session window says which instrument it is; pinned fingerprints are per host:port as now. Data in `~/.labt-client`
+(the old `~/.ls6t-client` and `~/.phnt-client` read once on first use). Decided: yes (section 10).
+
+## 5. The dsxt-specific part (step 2)
+
+- `dsxt session` already runs the bridge in its window (2026.12.09.7). With a facility folder, the same window adds
+  the pairing line and serves `/mcp`; the bridge serves the logged-in account, which is what DSX-BSW needs anyway.
+- Limits: largest 3D range (um, at most `limits.z_travel_um`), most images in a series, shortest series interval,
+  most calibration positions, longest request (h); later the longest XY move and the most panorama tiles.
+- Kinds: image, focus, efi, series, calibration, measure (move, panorama when built).
+- End session: a running request keeps running (as ls6t and phnt), its results saying so.
+- Admin: Nicola's SSH entry stays the admin's route (`dsxt-mcp`, mode admin).
+
+## 6. Libraries
+
+`cryptography` (the certificate), `segno` (QR codes, pure Python), `mcp` (the server side), `psutil` (lifecycle);
+the client stays standard library only in Python (3.8+) and plain Node (no npm packages) so it runs anywhere.
+
+## 7. Versions and compatibility
+
+- labt pins nothing of a translator; a translator pins one labt version. A labt release says in its CHANGELOG what
+  a translator must change, if anything.
+- The wire between client and session (`/mcp`, `pair`, the bearer token, the line's format) is versioned
+  (`labt_protocol`); a client tells an older or newer session plainly that one of them must be updated.
+- Files a translator already wrote (policy.json, usage/*.jsonl, session.json) are read as they are; nothing is
+  migrated in place without a note in the log.
+
+## 8. Tests and CI
+
+The merged tests of both (policy, effective limits, refusal texts, pairing, tokens, the end of a session,
+certificate, codes, HTTP limits, the admin page's actions, the Python and Node clients on the same cases, the
+installer builds), run against a small fake instrument in labt's own tests (so labt is tested without any
+translator), on Linux, macOS and Windows runners. Each tag builds and releases labt-client-setup.exe, the .mcpb, the
+single programs and the curl script.
+
+## 9. The migration, for each translator (the white paper's core, written after step 2)
+
+1. Pin labt; write the `Instrument` description (section 3) from the translator's `config`, `profile`, lock and MCP
+   server.
+2. Replace the translator's own facility, sessions, sessionui, netpanel, adminpanel, http_util, client(s) and
+   lifecycle with thin calls into labt; keep the CLI commands' names (`<tool> session`, `<tool> admin`, ...).
+3. Delete the per-tool session wrappers: labt serves the MCP server's own tools.
+4. The client: point the installer and docs at labt-client; keep the old client installable for one release.
+5. Tests: the translator keeps its instrument tests; labt's facility tests move out.
+6. At the instrument: the facility tests of TESTING (pairing, limits, End session, admin page, usage CSV).
+
+## 10. Decisions (Nicola, 2026-12-09)
+
+1. **One labt-client for every instrument**: yes. Each instrument has a PC of its own (no PC is shared between
+   instruments), so a facility user's computer pairs with several PCs, one entry per instrument.
+2. **Ports**: each translator keeps its own (ls6t 8643, phnt 8773: their firewall rules and the fingerprints clients
+   pinned per host:port stay valid); dsxt 8873. With one instrument per PC any port works; these are defaults.
+3. **Releases**: GitHub only, for now. A translator pins labt by its release (a wheel attached to the tag, or
+   `lab-translator @ git+https://github.com/feranick/lab_translator@<tag>`); its installer bundles it.
+4. **ls6t and phnt stay as they are until labt is done and dsxt runs on it**; then a white paper (section 9 grown)
+   is followed in the same steps by each one's development chat.
