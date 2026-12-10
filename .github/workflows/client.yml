@@ -1,0 +1,245 @@
+# labt-client, built, tested and attached to the caller's release: labt's entry for any instrument (labt's own
+# release.yml calls it) or one instrument's entry (each translator's release calls it, from its own repository):
+#
+#   jobs:
+#     client:
+#       uses: feranick/lab_translator/.github/workflows/client.yml@<the labt tag you pin>
+#       permissions:
+#         contents: write
+#       with:
+#         tool: dsxt                                   # the translator's tool name
+#         title: "Digital microscope (Olympus DSX1000)"
+#         keywords: "microscope,optical microscopy,olympus"
+#         labt_install: python installer/labt.py install   # how the translator installs the labt it pins
+#
+# The caller's repository holds client_tools/<tool>.json (its tool list: python -m lab_translator.build_client tools)
+# and, if it changes labt's setup, installer/<tool>-client.nsi (python -m lab_translator.build_client init). On a tag,
+# the files go to that tag's release (made if missing); otherwise they are kept as the run's artifacts.
+#   labt-client-<tool>.mcpb (Claude desktop), labt-client-<tool>-setup.exe (Windows), install-labt-client-<tool>.sh
+#   (macOS, Linux), labt-client-<tool>.js, labt-client-<tool>-<target>[.exe|.gz] with .sha256
+name: labt-client
+
+on:
+  workflow_call:
+    inputs:
+      tool:
+        description: "the instrument (the translator's tool name); empty: labt's entry for any instrument"
+        type: string
+        default: ""
+      title:
+        description: "what people call it: 'Digital microscope (Olympus DSX1000)'"
+        type: string
+        default: ""
+      keywords:
+        description: "comma-separated, for the Claude desktop extension"
+        type: string
+        default: ""
+      tools:
+        description: "its tool list (default client_tools/<tool>.json)"
+        type: string
+        default: ""
+      nsi:
+        description: "its Windows setup script (default installer/<tool>-client.nsi when there, else labt's template)"
+        type: string
+        default: ""
+      repo:
+        description: "the repository whose releases hold this client (default this one)"
+        type: string
+        default: ""
+      version:
+        description: "the client's version (default the tag)"
+        type: string
+        default: ""
+      labt_install:
+        description: "the command that installs the labt this repository pins"
+        type: string
+        required: true
+      python:
+        type: string
+        default: "3.14"
+      node:
+        type: string
+        default: "22"
+
+env:
+  LABT_CLIENT_TOOL: ${{ inputs.tool }}
+  LABT_CLIENT_TITLE: ${{ inputs.title }}
+  LABT_CLIENT_KEYWORDS: ${{ inputs.keywords }}
+  LABT_CLIENT_TOOLS: ${{ inputs.tools }}
+  LABT_CLIENT_NSI: ${{ inputs.nsi }}
+  LABT_CLIENT_REPO: ${{ inputs.repo }}
+  LABT_CLIENT_VERSION: ${{ inputs.version }}
+
+jobs:
+  # the script, the extension, the one-line installer and the Linux program; the installer tested from these files
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node }}
+      - name: labt
+        run: ${{ inputs.labt_install }}
+      - name: Build
+        run: python -m lab_translator.build_client ci --exe linux-x64
+      - name: Test the program and the one-line installer
+        run: |
+          dist/$PRODUCT-linux-x64 --version
+          printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | dist/$PRODUCT-linux-x64 | grep -q "\"name\":\"$PRODUCT\""
+          entry="${LABT_CLIENT_TOOL:-labt}"
+          mkdir rel && cp dist/$PRODUCT-linux-x64.gz dist/$PRODUCT-linux-x64.sha256 rel/
+          h=$(mktemp -d); mkdir -p "$h/.gemini" && echo '{"mcpServers": {}}' > "$h/.gemini/settings.json"
+          HOME="$h" LABT_CLIENT_BASE="file://$PWD/rel" sh dist/install-$PRODUCT.sh
+          grep -q "\"$entry\"" "$h/.gemini/settings.json"
+          "$h/.labt-client/bin/$PRODUCT" uninstall --home "$h"
+          ! grep -q "\"$entry\"" "$h/.gemini/settings.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.PRODUCT }}-linux
+          path: |
+            dist/*.mcpb
+            dist/*.js
+            dist/install-*.sh
+            dist/*-linux-x64.gz
+            dist/*-linux-x64.sha256
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "$tag: CHANGELOG.md" || true
+          for i in 1 2 3; do
+            gh release upload "$tag" dist/$PRODUCT.mcpb dist/$PRODUCT.js dist/install-$PRODUCT.sh \
+              dist/$PRODUCT-linux-x64.gz dist/$PRODUCT-linux-x64.sha256 --clobber && break
+            sleep 10
+          done
+
+  # Macs (Apple Silicon and Intel): one program each, no Node needed, ad-hoc signed
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node }}
+      - name: labt
+        run: ${{ inputs.labt_install }}
+      - name: Build (Apple Silicon, then Intel with the official Node of the same version)
+        run: |
+          python -m lab_translator.build_client ci --exe macos-arm64
+          v=$(node -p process.version)
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-darwin-x64.tar.gz"
+          tar xzf "node-$v-darwin-x64.tar.gz"
+          python -m lab_translator.build_client ci --exe macos-x64 --node "node-$v-darwin-x64/bin/node"
+      - name: Test the program and the one-line installer
+        run: |
+          dist/$PRODUCT-macos-arm64 --version
+          codesign --verify dist/$PRODUCT-macos-arm64 && codesign --verify dist/$PRODUCT-macos-x64
+          printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | dist/$PRODUCT-macos-arm64 | grep -q "\"name\":\"$PRODUCT\""
+          entry="${LABT_CLIENT_TOOL:-labt}"
+          mkdir rel && cp dist/$PRODUCT-macos-arm64.gz dist/$PRODUCT-macos-arm64.sha256 rel/
+          h=$(mktemp -d); mkdir -p "$h/.codex" "$h/Library/Application Support/Claude"
+          HOME="$h" LABT_CLIENT_BASE="file://$PWD/rel" sh dist/install-$PRODUCT.sh
+          grep -q "$entry" "$h/.codex/config.toml"
+          test ! -e "$h/Library/Application Support/Claude/claude_desktop_config.json"   # Claude desktop only when asked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.PRODUCT }}-macos
+          path: dist/*-macos-*
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "$tag" --notes "$tag: CHANGELOG.md" || true
+          for i in 1 2 3; do
+            gh release upload "$tag" dist/$PRODUCT-macos-arm64.gz dist/$PRODUCT-macos-arm64.sha256 \
+              dist/$PRODUCT-macos-x64.gz dist/$PRODUCT-macos-x64.sha256 --clobber && break
+            sleep 10
+          done
+
+  # Windows: the program and its setup, installed silently and checked, then removed
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node }}
+      - name: labt
+        run: ${{ inputs.labt_install }}
+      - name: NSIS
+        shell: pwsh
+        run: |
+          function Find-MakeNsis {
+            $cmd = Get-Command makensis -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "${env:ProgramFiles}\NSIS\makensis.exe", "C:\nsis\nsis-3.10\makensis.exe")) {
+              if (Test-Path $p) { return $p }
+            }
+            return $null
+          }
+          if (-not (Find-MakeNsis)) {
+            winget install --id NSIS.NSIS -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
+          if (-not (Find-MakeNsis)) { choco install nsis -y --no-progress }
+          $mk = Find-MakeNsis
+          if (-not $mk) { throw "makensis.exe not found" }
+          "MAKENSIS=$mk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build
+        shell: pwsh
+        run: |
+          python -m lab_translator.build_client ci --exe windows-x64 --setup $env:MAKENSIS
+          if ($LASTEXITCODE -ne 0) { throw "the client did not build" }
+      - name: Install silently, check, uninstall
+        shell: pwsh
+        run: |
+          $prod = $env:PRODUCT
+          $entry = if ($env:LABT_CLIENT_TOOL) { $env:LABT_CLIENT_TOOL } else { "labt" }
+          & "dist\$prod-windows-x64.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "$prod-windows-x64.exe --version failed" }
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini" | Out-Null
+          '{"mcpServers": {}}' | Out-File -Encoding ascii "$env:USERPROFILE\.gemini\settings.json"
+          $p = Start-Process "dist\$prod-setup.exe" -ArgumentList "/S" -Wait -PassThru
+          $exe = "$env:LOCALAPPDATA\Programs\$prod\$prod.exe"
+          if (-not (Test-Path $exe)) { throw "$prod.exe was not installed (exit $($p.ExitCode))" }
+          $cfg = Get-Content "$env:USERPROFILE\.gemini\settings.json" -Raw
+          if (-not ($cfg -match "`"$entry`"")) { throw "the entry $entry was not added: $cfg" }
+          $out = '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}' | & $exe
+          if (-not ($out -match "`"name`":`"$prod`"")) { throw "the installed client does not answer: $out" }
+          $u = Start-Process "$env:LOCALAPPDATA\Programs\$prod\uninstall.exe" -ArgumentList "/S" -Wait -PassThru
+          Start-Sleep -Seconds 3
+          $cfg = Get-Content "$env:USERPROFILE\.gemini\settings.json" -Raw
+          if ($cfg -match "`"$entry`"") { throw "the entry was not removed: $cfg" }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.PRODUCT }}-windows
+          path: |
+            dist/*-setup.exe
+            dist/*-windows-x64.*
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $prod = $env:PRODUCT
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title $tag --notes "${tag}: CHANGELOG.md" }
+          gh release upload $tag "dist\$prod-setup.exe" "dist\$prod-windows-x64.exe" "dist\$prod-windows-x64.sha256" --clobber
