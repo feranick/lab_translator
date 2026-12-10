@@ -81,17 +81,35 @@ def test_another_instruments_entry_refuses_before_the_code(env, sess):
     assert not sess.token_hash and sess.codes.state()["live"]
 
 
-def test_the_entry_for_any_instrument_says_when_to_restart(env, sess):
+def test_the_entry_for_any_instrument_needs_no_restart(env, sess):
+    """2026-12-10: after pairing with another instrument than the app listed, its tools through instrument_tools and
+    call (Claude desktop reads a server's tools only when it starts)."""
     addr, code, fp = parts(sess)
+    out = talk(env, [rpc(1, "initialize", {"protocolVersion": "2025-06-18"}), rpc(2, "tools/list")], name=None)
+    assert "instrument_tools" in out[1][0]["result"]["instructions"]
+    assert [t["name"] for t in out[2][0]["result"]["tools"]][:4] == ["pair", "check_connection", "instrument_tools", "call"]
     out = talk(env, [rpc(1, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": code,
                                                                         "fingerprint": fp}})], name=None)
     r = result_json(out[1][0])
-    assert r["ok"] and r["restart_needed"] and "restart the chat app" in r["note"]
+    assert r["ok"] and r["tools_through_call"] and "no restart is needed" in r["note"]
     out = talk(env, [rpc(2, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": sess.new_code(),
                                                                         "fingerprint": fp}})], name=None)
-    assert "restart_needed" not in result_json(out[2][0])
+    assert "tools_through_call" not in result_json(out[2][0])
+    out = talk(env, [rpc(3, "tools/call", {"name": "instrument_tools", "arguments": {}})], name=None)
+    t = result_json(out[3][0])
+    assert t["ok"] and t["tool"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
+    out = talk(env, [rpc(4, "tools/call", {"name": "call", "arguments": {"tool": "run_studies",
+                                                                        "arguments": {"studies": {"a": {}}}}})], name=None)
+    assert result_json(out[4][0])["request"] == "r1"
+    out = talk(env, [rpc(5, "tools/call", {"name": "call", "arguments": {"tool": "call"}})], name=None)
+    assert out[5][0]["result"]["isError"]
 
 
+def test_labts_program_with_a_name_keeps_call(env):
+    """labt's program run as one instrument's entry (--name) may meet that instrument's tools for the first time at
+    pairing: it keeps instrument_tools and call. An instrument's own build has none (test_build)."""
+    out = talk(env, [rpc(1, "tools/list")], name="fake")
+    assert {"instrument_tools", "call"} <= {t["name"] for t in out[1][0]["result"]["tools"]}
 def test_check_from_a_terminal(env, sess):
     p = subprocess.run([NODE, str(JS), "check", parts(sess)[0]], capture_output=True, text=True, env=env, timeout=30)
     r = json.loads(p.stdout)

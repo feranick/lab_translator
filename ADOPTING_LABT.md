@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.8, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.9, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -468,9 +468,11 @@ Both instruments already run in facility mode. After the update, on each PC:
    the DSX (2026-12-09), in this order:
    - **The entry for any instrument is the default**, from **labt's** releases (`labt-client.mcpb`,
      `labt-client-setup.exe`, `install-labt-client.sh`). Most people use one instrument at a time. Chat apps read a
-     server's tools when they start (Claude desktop ignores `list_changed`), so after the first pairing with an
-     instrument the person restarts the chat app once; labt-client says so in its answer to `pair`
-     (`restart_needed`, `note`). Pairing with another instrument replaces the first, and needs the restart again.
+     server's tools when they start (Claude desktop ignores `list_changed`), so after pairing with another
+     instrument than the app listed, the chat reaches its tools through labt-client's own `instrument_tools` and
+     `call` until the app's next restart (labt .27; before, a restart: `pair` says so, `tools_through_call`,
+     `note`). Pairing with another instrument replaces the first. **A translator's tools may not be named `pair`,
+     `check_connection`, `instrument_tools` or `call`**: they are labt-client's own.
    - **An entry per instrument for several at once**, from **the translator's own** releases (labt .26):
      `labt-client-<tool>.mcpb`, `labt-client-<tool>-setup.exe`, `install-labt-client-<tool>.sh`. A chat app runs an
      MCP server once for all its chats, so one entry is one pairing and one tool list for every chat; two instruments

@@ -36,6 +36,7 @@ def test_the_entry_for_any_instrument(tmp_path):
         m = json.loads(z.read("manifest.json"))
         assert z.read("icon.png")[:4] == b"\x89PNG" and "--name" not in m["server"]["mcp_config"]["args"]
     assert m["name"] == "labt-client" and m["homepage"] == B.LABT_REPO
+    assert [t["name"] for t in m["tools"]][:4] == ["pair", "check_connection", "instrument_tools", "call"]
     sh = (tmp_path / "install-labt-client.sh").read_text()
     assert 'PROG="labt-client"' in sh and f"{B.LABT_REPO}/releases/latest/download" in sh and "__" not in sh.replace(
         "__dirname", "")

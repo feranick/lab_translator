@@ -59,7 +59,9 @@ typed them; never guess, reuse or invent a code. If pairing fails, check_connect
 the PC answers and shows its fingerprint. The PC's tools are listed before pairing too: they answer "pair first" until
 then; after pairing, study_format first. A question waiting (study_status awaiting_confirmation): show it word for
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
-never try to get round it."""
+never try to get round it.
+When the instrument's tools are not listed under their own names (this chat app read its tools before pairing with
+this instrument), use instrument_tools to see them and call to run them: no restart is needed."""
 
 
 def instructions() -> str:
@@ -84,8 +86,23 @@ CHECK_TOOL = {"name": "check_connection", "description": (
     "fingerprint is refused before anything is sent. address: the first part of the line. Use it when pairing "
     "fails, or when the person asks to check the connection."),
     "inputSchema": {"type": "object", "properties": {"address": {"type": "string"}}, "required": ["address"]}}
+INSTRUMENT_TOOLS_TOOL = {"name": "instrument_tools", "description": (
+    "The paired instrument's own tools, as its session serves them now (name, description, inputSchema), with the "
+    "instrument they are for. Use it when those tools are not listed under their own names: this chat app read its "
+    "tools before pairing with this instrument (chat apps read a server's tools when they start). name: one tool "
+    "only. Then run them with call."),
+    "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+CALL_TOOL = {"name": "call", "description": (
+    "Runs one of the paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, "
+    "run_studies); arguments, an object as that tool's inputSchema says. The same as calling the tool by its name, "
+    "with the same checks and limits on the instrument's PC. Use the tool by its own name when it is listed."),
+    "inputSchema": {"type": "object", "properties": {"tool": {"type": "string"},
+                                                     "arguments": {"type": "object", "additionalProperties": True}},
+                    "required": ["tool"]}}
 LOCAL_TOOLS = (PAIR_TOOL, CHECK_TOOL)
-LOCAL_NAMES = (None, "", "pair", "check_connection")
+# 2026-12-10: the PC's tools reached without a restart (instrument_tools, call), when the app listed another's
+PROXY_TOOLS = (INSTRUMENT_TOOLS_TOOL, CALL_TOOL)
+LOCAL_NAMES = (None, "", "pair", "check_connection", "instrument_tools", "call")
 
 
 # ---------------------------------------------------------------- this computer's files
@@ -187,9 +204,9 @@ def restart_note(before, now, name=None) -> str | None:
         return None
     return (f"Paired with {name or now} ({now}). This chat app may still show "
             + (f"the tools of the last instrument ({before})" if before else "only pair and check_connection")
-            + f": ask the person to restart the chat app (quit it fully, then open it again) before using {now}'s "
-            "tools; the pairing is kept. If the tools for this instrument (run_studies, study_status...) are already "
-            "listed, no restart is needed.")
+            + f": use instrument_tools to see {now}'s tools and call to run them (call with tool and arguments); "
+            "no restart is needed. The tools appear under their own names after the chat app's next restart, "
+            "whenever that is; if they are listed already, use them directly.")
 
 
 class Unreachable(Exception):
@@ -363,21 +380,39 @@ class Client:
     def tools(self) -> list:
         """pair, check_connection and the PC's tools; unpaired or unreachable: the tools last seen ("pair first")."""
         if not self.paired():
-            return list(LOCAL_TOOLS) + known_tools()
+            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
         try:
             st, body = self._rpc(self.state["address"], "tools/list", {}, self.state["token"])
         except (Unreachable, Mismatch):
-            return list(LOCAL_TOOLS) + known_tools()
+            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
         if st == 401:
             self._drop()
-            return list(LOCAL_TOOLS) + known_tools()
+            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
         remote = [t for t in (body.get("result") or {}).get("tools", []) if t.get("name") not in LOCAL_NAMES]
         if remote:
             try:
                 _save("tools.json", remote)
             except OSError:
                 pass
-        return list(LOCAL_TOOLS) + (remote or known_tools())
+        return list(LOCAL_TOOLS + PROXY_TOOLS) + (remote or known_tools())
+
+    def instrument_tools(self, name=None) -> dict:
+        """The PC's tools now, for call (2026-12-10)."""
+        try:
+            st, body = self._rpc(self.state["address"], "tools/list", {}, self.state["token"])
+        except (Unreachable, Mismatch) as exc:
+            return _text({"ok": False, "error": f"the instrument's PC does not answer ({exc}): pair again with the "
+                                                "line from a new session"}, True)
+        if st == 401:
+            self._drop()
+            return _text({"ok": False, "error": "the session ended: pair again"}, True)
+        tools = [t for t in (body.get("result") or {}).get("tools", []) if t.get("name") not in LOCAL_NAMES]
+        if name:
+            tools = [t for t in tools if t.get("name") == name]
+            if not tools:
+                return _text({"ok": False, "error": f"{name}: not one of this instrument's tools"}, True)
+        return _text({"ok": True, "instrument": self.state.get("instrument_name"), "tool": self.state.get("tool"),
+                      "tools": tools, "run_with": "call {tool, arguments}"}, False)
 
     def _drop(self):
         with self._lk:
@@ -427,7 +462,7 @@ class Client:
         if out.get("ok") and out.get("token"):
             note = restart_note(self.state.get("tool"), out.get("tool"), out.get("instrument_name"))
             if note:
-                out["restart_needed"], out["note"] = True, note
+                out["tools_through_call"], out["note"] = True, note
             with self._lk:
                 self.state = {"address": address.lower(), "token": out.pop("token"), "user": out.get("user"),
                               "tool": out.get("tool"), "instrument_name": out.get("instrument_name")}
@@ -446,6 +481,21 @@ class Client:
         if not self.paired():
             return _text({"ok": False, "error": "pair first: start the session at the instrument's PC and give me "
                                                 "the line its window shows"}, True)
+        if name == "instrument_tools":
+            return self.instrument_tools(args.get("name"))
+        if name == "call":
+            tool, a = args.get("tool"), args.get("arguments") or {}
+            if isinstance(a, str):
+                try:
+                    a = json.loads(a) if a.strip() else {}
+                except ValueError:
+                    return _text({"ok": False, "error": "arguments: an object (or its JSON text)"}, True)
+            if not isinstance(a, dict):
+                return _text({"ok": False, "error": "arguments: an object, as the tool's inputSchema says"}, True)
+            if not tool or tool in ("call", "instrument_tools"):
+                return _text({"ok": False, "error": "tool: the name of one of the instrument's tools "
+                                                    "(instrument_tools lists them)"}, True)
+            return self.call(tool, a)
         addr = self.state["address"]
         try:
             st, body = self._rpc(addr, "tools/call", {"name": name, "arguments": args}, self.state["token"])

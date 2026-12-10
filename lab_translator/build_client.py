@@ -57,7 +57,7 @@ FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2"
 POSTJECT = "postject@1.0.0-alpha.6"
 NSI_TEMPLATE = KIT / "client.nsi"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
-LOCAL = ("pair", "check_connection")
+LOCAL = ("pair", "check_connection", "instrument_tools", "call")     # labt-client's own: never an instrument's
 
 
 def template_number(path) -> int:
@@ -117,7 +117,8 @@ def manifest(tool: str | None, tools: list, title: str | None, keywords, repo: s
     title = title or (tool or "any facility instrument")
     home = repo or LABT_REPO
     args = ["${__dirname}/server/index.js"] + (["--name", tool] if tool else [])
-    listed = list(CL.LOCAL_TOOLS) + [t for t in tools if t.get("name") not in CL.LOCAL_NAMES]
+    local = list(CL.LOCAL_TOOLS) + ([] if tool else list(CL.PROXY_TOOLS))   # instrument_tools, call: any instrument
+    listed = local + [t for t in tools if t.get("name") not in CL.LOCAL_NAMES]
     return {
         "manifest_version": "0.3",
         "name": product(tool),

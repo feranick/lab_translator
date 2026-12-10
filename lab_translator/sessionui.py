@@ -34,8 +34,8 @@ def client_hint(tool: str, repo: str = "") -> str:
     own; 2026-12-09: the Phenom's extension was taken for the DSX's)."""
     own = f"{repo.rstrip('/')}/releases/latest" if repo else f"{tool}'s releases"
     return (f"First time? Your chat needs labt-client, once: {RELEASES} (Claude desktop: labt-client.mcpb; other chat "
-            "apps: labt-client-setup.exe on Windows, install-labt-client.sh on a Mac or Linux). After the first "
-            f"pairing, restart the chat app once. To use several instruments at once: labt-client-{tool} from {own}. "
+            "apps: labt-client-setup.exe on Windows, install-labt-client.sh on a Mac or Linux). To use several "
+            f"instruments at once: labt-client-{tool} from {own}. "
             "labt's user's guide (USER_GUIDE.md) says how.")
 
 

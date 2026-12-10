@@ -41,9 +41,9 @@ The user's guide: [USER_GUIDE.md](USER_GUIDE.md). In short, once per computer:
 | Anything with Python 3.8+ | `labt_client.py` as the chat app's MCP command | `labt_client.py --name <tool>` |
 
 Then start the session at the instrument's PC and type the line its window shows (or scan its QR code) in the chat.
-With the entry for any instrument, restart the chat app once after pairing with an instrument for the first time
-(chat apps read a server's tools when they start; labt-client says so when it pairs); pairing with another
-instrument replaces the first. An entry for one instrument carries its tools (no restart) and refuses another
+With the entry for any instrument, pairing with another instrument replaces the first and needs no restart: chat
+apps read a server's tools when they start, so until the app's next restart the chat reaches the new instrument's
+tools through `instrument_tools` and `call` (labt .27; labt-client says so when it pairs). An entry for one instrument carries its tools (no restart) and refuses another
 instrument's session; one entry per instrument is how two instruments are used in two chats at the same time.
 
 **Each translator releases its own instrument's client** (labt .26), built from its own repository by labt's builder

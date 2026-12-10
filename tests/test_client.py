@@ -57,20 +57,45 @@ def test_another_instruments_entry_refuses_before_the_code(home, sess, monkeypat
     assert C.Client().pair(addr, code, fp)["ok"]
 
 
-def test_the_entry_for_any_instrument_says_when_to_restart(home, sess, monkeypatch):
-    """2026-12-09: Claude desktop showed the new instrument's tools only after a restart."""
+def test_the_entry_for_any_instrument_needs_no_restart(home, sess, monkeypatch):
+    """2026-12-09: Claude desktop showed the new instrument's tools only after a restart. 2026-12-10: no restart:
+    the new instrument's tools through instrument_tools and call until the app lists them by name."""
     monkeypatch.setattr(C, "NAME", None)
     addr, code, fp = parts(sess)
     out = C.Client().pair(addr, code, fp)
-    assert out["ok"] and out["restart_needed"] and "restart the chat app" in out["note"]
-    out = C.Client().pair(addr, sess.new_code(), fp)                 # the same instrument again: no restart
-    assert out["ok"] and "restart_needed" not in out
+    assert out["ok"] and out["tools_through_call"] and "no restart is needed" in out["note"]
+    out = C.Client().pair(addr, sess.new_code(), fp)                 # the same instrument again: nothing to say
+    assert out["ok"] and "tools_through_call" not in out
     cl = C.Client()
     cl.state["tool"] = "phnt"                                         # last paired with the Phenom
     out = cl.pair(addr, sess.new_code(), fp)
-    assert out["restart_needed"] and "the tools of the last instrument (phnt)" in out["note"]
+    assert out["tools_through_call"] and "the tools of the last instrument (phnt)" in out["note"]
     monkeypatch.setattr(C, "NAME", "fake")                            # an instrument's own entry: never
-    assert "restart_needed" not in C.Client().pair(addr, sess.new_code(), fp)
+    assert "tools_through_call" not in C.Client().pair(addr, sess.new_code(), fp)
+
+
+def test_the_instruments_tools_through_call(home, sess, monkeypatch):
+    """The app listed another instrument's tools (it read them at start): the chat sees and runs this one's anyway."""
+    monkeypatch.setattr(C, "NAME", None)
+    cl = C.Client()
+    names = [t["name"] for t in cl.tools()]
+    assert names[:4] == ["pair", "check_connection", "instrument_tools", "call"]
+    body = lambda r: json.loads(r["content"][0]["text"])  # noqa: E731
+    assert body(cl.call("call", {"tool": "study_format"}))["error"].startswith("pair first")
+    addr, code, fp = parts(sess)
+    assert cl.pair(addr, code, fp)["ok"]
+    t = body(cl.call("instrument_tools", {}))
+    assert t["ok"] and t["tool"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
+    assert not {"pair", "call", "instrument_tools"} & {x["name"] for x in t["tools"]}
+    one = body(cl.call("instrument_tools", {"name": "run_studies"}))
+    assert [x["name"] for x in one["tools"]] == ["run_studies"] and "inputSchema" in one["tools"][0]
+    assert not body(cl.call("instrument_tools", {"name": "nope"}))["ok"]
+    r = cl.call("call", {"tool": "run_studies", "arguments": {"studies": {"a": {}}}})
+    assert body(r)["request"] == "r1"                                 # the same as run_studies by name
+    r = cl.call("call", {"tool": "run_studies", "arguments": '{"studies": {"b": {}}}'})
+    assert body(r)["ok"]                                              # arguments as JSON text too
+    for bad in ({"tool": "call"}, {"tool": ""}, {"tool": "run_studies", "arguments": [1]}):
+        assert cl.call("call", bad)["isError"]
 
 
 def test_check_connection(home, sess):

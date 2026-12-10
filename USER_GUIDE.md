@@ -1,7 +1,7 @@
 # labt-client: the user's guide
 
 For anyone who runs a facility instrument from their own chat app: the Raman (ls6t), the SEM (phnt) or the digital
-microscope (dsxt). Version 2026.12.09.2, for labt-client 2026.12.09.26 and later.
+microscope (dsxt). Version 2026.12.10.1, for labt-client 2026.12.09.27 and later.
 
 ## How it works, in one paragraph
 
@@ -68,22 +68,15 @@ labt-client first checks that the PC's certificate matches the fingerprint, and 
 else's computer on the way never gets it. The chat says which instrument it paired with; the window says "Paired
 with a chat". Code expired or used: press **New code** in the window and pair with the new line.
 
-## 4. The first time with an instrument: restart once
+## 4. Another instrument than last time: no restart
 
-Chat apps read the list of an MCP server's tools when they start. After the first pairing with an instrument, the
-**entry for any instrument** knows its tools, but your chat app may still show the previous ones (or only `pair` and
-`check_connection`). labt-client says so when it pairs ("ask the person to restart the chat app"):
+Chat apps read the list of an MCP server's tools when they start. After pairing with another instrument than the
+app knew, the **entry for any instrument** reaches that instrument's tools anyway: the chat asks `instrument_tools`
+for them and runs them through `call` (labt-client says so when it pairs, labt-client 2026.12.09.27 and later). It
+works the same: the same tools, checks and limits. They appear under their own names after the chat app's next
+restart, whenever you restart it anyway; nothing waits for it.
 
-- **Claude desktop:** quit it fully (not only the window: *Claude > Quit*, or from the menu bar / tray), open it again,
-  open a new chat. The pairing is kept: no new code needed.
-- **Terminal apps** (Gemini CLI, Claude Code, Codex CLI): start a new session of the app.
-- **Other apps:** some show the new tools at once (labt-client tells them the list changed); if the instrument's
-  tools (`run_studies`, `study_status`...) are not there, restart the app.
-
-After that, the same instrument needs no restart: each time, just pair with the new line.
-
-An **entry for one instrument** (`labt-client-dsxt.mcpb`, `--name dsxt`) ships that instrument's tools: it never
-needs this restart.
+An **entry for one instrument** (`labt-client-dsxt.mcpb`) carries its tools from the start.
 
 ## 5. Use the instrument
 
@@ -105,10 +98,10 @@ the PC, in your own folder (`dsxt_runs`, `ls6t_runs`...), and the chat can show 
 ## 6. More than one instrument
 
 **One at a time, with the entry for any instrument.** Pairing with a second instrument replaces the first: the chat's
-access to the first ends (its session goes on at its PC, and a request running there runs to its end). Then restart
-the chat app (section 4) before using the second instrument's tools: until then the chat shows the first
-instrument's tools, and studies written for one instrument are refused by the other. The first instrument's
-certificate stays known: going back to it later only needs a new line from its window.
+access to the first ends (its session goes on at its PC, and a request running there runs to its end). The chat
+goes on at once with the second instrument's tools (section 4: through `instrument_tools` and `call` until the app is
+next restarted). The first instrument's certificate stays known: going back to it later only needs a new line from
+its window.
 
 **Several at once, with one entry per instrument.** Each entry (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`, or
 the instrument's own setup or one-line installer, from that instrument's release page) is a program of its own, with its own pairing, its own tools and its own folder
@@ -143,7 +136,7 @@ pairing and one list of tools, shared by every chat. Two instruments at once nee
 | "this session token is not valid any more (the session ended / another chat paired)" | start a session at the PC (or ask whoever has it) and pair again |
 | "pair first" | your chat is not paired: give it the line |
 | "the instrument's session speaks a newer labt: update labt-client" | install labt-client again from the release page (same file as in section 1) |
-| the instrument's tools are missing from the chat | restart the chat app (section 4) |
+| the instrument's tools are missing from the chat | ask the chat to use `instrument_tools` and `call` (section 4), or restart the chat app |
 | "... not allowed ... ask the instrument's admin" | your account, a kind of study or a limit is not allowed: ask the admin; the chat cannot change it |
 | "... has a session on ... until ..." (in the window) | someone else has the instrument: ask them, or wait |
 

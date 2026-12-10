@@ -66,6 +66,9 @@ the PC answers and shows its fingerprint. The PC's tools are listed before pairi
 then; after pairing, study_format first. A question waiting (study_status awaiting_confirmation): show it word for
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
 never try to get round it.`;
+const PROXY_INSTRUCTIONS = `When the instrument's tools are not listed under their own names (this chat app read its
+tools before pairing with this instrument), use instrument_tools to see them and call to run them: no restart is
+needed.`;
 
 const PAIR_TOOL = {
   name: 'pair', description: (
@@ -86,8 +89,29 @@ const CHECK_TOOL = {
     'dsx-pc.example.edu:8873). Use it when pairing fails, or when the person asks to check the connection.'),
   inputSchema: { type: 'object', properties: { address: { type: 'string' } }, required: ['address'] },
 };
-const LOCAL_TOOLS = [PAIR_TOOL, CHECK_TOOL];
-const LOCAL_NAMES = new Set([undefined, null, '', 'pair', 'check_connection']);
+const INSTRUMENT_TOOLS_TOOL = {
+  name: 'instrument_tools', description: (
+    "The paired instrument's own tools, as its session serves them now (name, description, inputSchema), with the " +
+    'instrument they are for. Use it when those tools are not listed under their own names: this chat app read its ' +
+    'tools before pairing with this instrument (chat apps read a server\'s tools when they start). name: one tool ' +
+    'only. Then run them with call.'),
+  inputSchema: { type: 'object', properties: { name: { type: 'string' } } },
+};
+const CALL_TOOL = {
+  name: 'call', description: (
+    "Runs one of the paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, " +
+    "run_studies); arguments, an object as that tool's inputSchema says. The same as calling the tool by its name, " +
+    "with the same checks and limits on the instrument's PC. Use the tool by its own name when it is listed."),
+  inputSchema: {
+    type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } },
+    required: ['tool'],
+  },
+};
+// 2026-12-10: the PC's tools reached without a restart (instrument_tools, call) when the app listed another
+// instrument's; not in an instrument's own build (its tools are built in, and it pairs with no other)
+const PROXY = !BUILT;
+const LOCAL_TOOLS = PROXY ? [PAIR_TOOL, CHECK_TOOL, INSTRUMENT_TOOLS_TOOL, CALL_TOOL] : [PAIR_TOOL, CHECK_TOOL];
+const LOCAL_NAMES = new Set([undefined, null, '', 'pair', 'check_connection', 'instrument_tools', 'call']);
 // the PC's tool list built into the client ({tool: [tools]}, put in by lab_translator.build_client); in the source
 // tree, labt's own client_tools/ (the instruments labt still builds for, until their translators release their own)
 const EMBEDDED_TOOLS = /*__LABT_TOOLS__*/null;
@@ -234,9 +258,9 @@ function restartNote(before, now, name) {
   if (INSTANCE || !now || (before && String(before).toLowerCase() === String(now).toLowerCase())) return null;
   return `Paired with ${name || now} (${now}). This chat app may still show ` +
     (before ? `the tools of the last instrument (${before})` : 'only pair and check_connection') +
-    `: ask the person to restart the chat app (quit it fully, then open it again) before using ${now}'s tools; the ` +
-    'pairing is kept. If the tools for this instrument (run_studies, study_status...) are already listed, no restart ' +
-    'is needed.';
+    `: use instrument_tools to see ${now}'s tools and call to run them (call with tool and arguments); no restart is ` +
+    'needed. The tools appear under their own names after the chat app\'s next restart, whenever that is; if they ' +
+    'are listed already, use them directly.';
 }
 
 class Unreachable extends Error {
@@ -420,6 +444,31 @@ class Client {
     return LOCAL_TOOLS.concat(remote.length ? remote : knownTools());
   }
 
+  async instrumentTools(name) {
+    // the PC's tools now, for call (2026-12-10)
+    let st; let body;
+    try {
+      [st, body] = await this.rpc(this.state.address, 'tools/list', {}, this.state.token);
+    } catch (e) {
+      if (e instanceof Unreachable || e instanceof Mismatch) {
+        return text({ ok: false, error: `the instrument's PC does not answer (${e.message}): pair again with the line ` +
+          'from a new session' }, true);
+      }
+      throw e;
+    }
+    if (st === 401) {
+      this.drop();
+      return text({ ok: false, error: 'the session ended: pair again' }, true);
+    }
+    let tools = (((body || {}).result || {}).tools || []).filter((t) => t && !LOCAL_NAMES.has(t.name));
+    if (name) {
+      tools = tools.filter((t) => t.name === name);
+      if (!tools.length) return text({ ok: false, error: `${name}: not one of this instrument's tools` }, true);
+    }
+    return text({ ok: true, instrument: this.state.instrument_name, tool: this.state.tool, tools,
+      run_with: 'call {tool, arguments}' }, false);
+  }
+
   async whichInstrument(address, fingerprint) {
     // the session's instrument, asked before any code is sent (initialize needs none); {} when it does not say
     const [, body] = await this.rpc(address, 'initialize', { protocolVersion: '2025-06-18' }, null, fingerprint);
@@ -472,7 +521,7 @@ class Client {
     }
     if (out && out.ok && out.token) {
       const note = restartNote(this.state.tool, out.tool, out.instrument_name);
-      if (note) { out.restart_needed = true; out.note = note; }
+      if (note) { out.tools_through_call = true; out.note = note; }
       this.state = { address: String(address).toLowerCase(), token: out.token, user: out.user, tool: out.tool,
         instrument_name: out.instrument_name };
       delete out.token;
@@ -495,6 +544,23 @@ class Client {
     if (!this.paired()) {
       return text({ ok: false, error: "pair first: start its session at the instrument's PC and give me the line it shows" },
         true);
+    }
+    if (PROXY && name === 'instrument_tools') return this.instrumentTools(args.name);
+    if (PROXY && name === 'call') {
+      let a = args.arguments === undefined || args.arguments === null ? {} : args.arguments;
+      if (typeof a === 'string') {
+        try { a = a.trim() ? JSON.parse(a) : {}; } catch (e) {
+          return text({ ok: false, error: 'arguments: an object (or its JSON text)' }, true);
+        }
+      }
+      if (!a || typeof a !== 'object' || Array.isArray(a)) {
+        return text({ ok: false, error: "arguments: an object, as the tool's inputSchema says" }, true);
+      }
+      if (!args.tool || ['call', 'instrument_tools'].includes(args.tool)) {
+        return text({ ok: false, error: "tool: the name of one of the instrument's tools (instrument_tools lists them)" },
+          true);
+      }
+      return this.call(String(args.tool), a);
     }
     let st; let body;
     const addr = this.state.address;
@@ -832,7 +898,8 @@ function serve() {
           serverInfo: { name: INSTANCE ? `labt-client-${INSTANCE}` : 'labt-client', title: INSTANCE ? `labt: ${INSTANCE}` : 'labt: a facility instrument', version: VERSION },
           instructions: INSTANCE ? `${INSTRUCTIONS}\nThis entry (${INSTANCE}) is for one instrument: pair it only with the ` +
             'PC of that instrument; pair says which instrument it reached (instrument_name). With several entries, ' +
-            'say which instrument each request is for.' : INSTRUCTIONS,
+            'say which instrument each request is for.' + (PROXY ? `\n${PROXY_INSTRUCTIONS}` : '')
+            : `${INSTRUCTIONS}\n${PROXY_INSTRUCTIONS}`,
         };
       } else if (method === 'ping') {
         res = {};
