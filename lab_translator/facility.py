@@ -657,17 +657,26 @@ class Facility:
         except Exception:  # noqa: BLE001
             pass
 
-    def request_usage(self, folder: Path, req: dict, state: str, acquisition_s=None, **extra) -> dict:
+    def request_usage(self, folder: Path, req: dict, state: str, acquisition_s=None, kinds=None, **extra) -> dict:
         """The usage line of a finished request: its start and end, minutes, kinds, studies, outcome; the
-        translator adds its acquisition time and its own columns."""
+        translator adds its acquisition time and its own columns. `req["created"]`: "%Y-%m-%d %H:%M:%S" or epoch
+        seconds; `req["studies"]`: {name: study} (the kinds read from it) or a list of names (then give `kinds`)
+        (ls6t, 2026-12-09)."""
         studies = req.get("studies") or {}
         start, end = req.get("created"), time.strftime("%Y-%m-%d %H:%M:%S")
+        if isinstance(start, (int, float)) and not isinstance(start, bool):
+            start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start))
         try:
             mins = round((time.mktime(time.strptime(end, "%Y-%m-%d %H:%M:%S"))
                           - time.mktime(time.strptime(start, "%Y-%m-%d %H:%M:%S"))) / 60.0, 2)
         except (TypeError, ValueError):
             mins = None
-        kinds = sorted({self.inst.kind_of(s) for s in studies.values()} - {None})
+        if kinds is not None:
+            kinds = sorted({str(k) for k in kinds})
+        elif isinstance(studies, dict):
+            kinds = sorted({self.inst.kind_of(s) for s in studies.values()} - {None})
+        else:
+            kinds = []
         return {"type": "request", "access": self.access()["mode"], "request": Path(folder).name,
                 "folder": str(folder), "start": start, "end": end, "minutes": mins,
                 "acquisition_s": None if acquisition_s is None else round(float(acquisition_s), 1),

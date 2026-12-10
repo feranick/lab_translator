@@ -89,3 +89,10 @@ def test_a_panel_without_a_query_argument_still_works(fac, inst, monkeypatch):
     finally:
         s.end("test over")
         s.close(wait=False)
+
+
+def test_no_facility_folder_no_link(inst):
+    """phnt (2026-12-09): panel_link raised a TypeError on a PC without a facility folder."""
+    from lab_translator import facility as F
+    r = sessions.panel_link(F.Facility(inst))                # init never ran: no facility folder
+    assert r["ok"] is False and "no facility folder" in r["error"] and "fake admin init" in r["error"]

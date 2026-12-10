@@ -248,3 +248,16 @@ def test_labts_own_live_names_are_live_and_not_carried(inst):
     fac.init()
     live = inst.state["facility"] / "live"
     assert not (live / "instrument.lock").exists() and not (live / "session.json").exists()   # never carried
+
+
+def test_request_usage_takes_a_number_and_a_list(fac, tmp_path):
+    """ls6t (2026-12-09): its requests keep created as epoch seconds and studies as a list of names."""
+    import time as _t
+    t0 = _t.time() - 120
+    row = fac.request_usage(tmp_path / "run_x", {"created": t0, "studies": ["a", "b"]}, "finished",
+                            kinds=["spectrum", "map", "spectrum"])
+    assert row["start"] == _t.strftime("%Y-%m-%d %H:%M:%S", _t.localtime(t0)) and 1.9 <= row["minutes"] <= 2.2
+    assert row["kinds"] == ["map", "spectrum"] and row["studies"] == 2
+    row = fac.request_usage(tmp_path / "run_y", {"created": _t.strftime("%Y-%m-%d %H:%M:%S"),
+                                                 "studies": {"a": {"kind": "image"}}}, "finished")
+    assert row["kinds"] == ["image"] and row["studies"] == 1 and row["minutes"] is not None

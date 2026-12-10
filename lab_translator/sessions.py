@@ -586,6 +586,9 @@ def panel_link(fac: Facility) -> dict:
     """The browser panel's one-time link for the session running on this PC, from any of its processes (the session
     itself, or the translator's MCP server over SSH): {ok, link, url, link_valid_s, fingerprint, note}, or why not."""
     from . import netpanel
+    if not fac.active():            # phnt (2026-12-09): a PC without a facility folder raised a TypeError
+        return {"ok": False, "error": f"no {fac.inst.tool} session can run on this PC: it has no facility folder "
+                                      f"(an admin makes it with `{fac.inst.tool} admin init`)"}
     return netpanel.access(fac.live_dir(), Files(fac).panel_codes_path())
 
 
