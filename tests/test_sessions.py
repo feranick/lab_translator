@@ -137,8 +137,54 @@ def test_bad_requests(session):
 
 
 def test_one_session_at_a_time(session, fac):
-    with pytest.raises(sessions.Refused, match="has the Fake"):
+    # this account's own session, still open: said as such (the Phenom, 10 Dec: "WIN\\ferralis has the Phenom ... ask
+    # them" to WIN\\ferralis)
+    with pytest.raises(sessions.Refused, match="your own session on the Fake is still open"):
         sessions.Session(fac, serve=False)
+    # another account's: who has it
+    rec = store.read_json(session.files.session_path())
+    store.write_json(session.files.session_path(), {**rec, "user": "PC\\bob", "display": "PC\\bob"})
+    with pytest.raises(sessions.Refused, match="PC\\\\bob has the Fake"):
+        sessions.Session(fac, serve=False)
+    store.write_json(session.files.session_path(), rec)
+
+
+def test_a_session_whose_pid_another_process_took_is_gone(fac, wired):
+    """The Phenom, 10 Dec: a session ended by a log-off kept its record; after the next log-in Windows had given its pid
+    to another process, which counted as the session still running, and the account's next session was refused. A
+    record now keeps its process's start time; a pid with another start time is another process."""
+    from lab_translator import procs
+    s = sessions.Session(fac, serve=False)
+    for _ in range(100):
+        if s.reach is not None:
+            break
+        time.sleep(0.02)
+    time.sleep(0.05)
+    rec = s.to_dict()
+    assert rec["pid"] == os.getpid() and rec["pid_started"] == pytest.approx(procs.started_at(), abs=0.01)
+    assert procs.record_alive(rec)
+    sessions._ACTIVE = None
+    # the same pid, a process started an hour before this one: not the session's process
+    store.write_json(s.files.session_path(), {**rec, "pid_started": rec["pid_started"] - 3600})
+    assert s.files.current() is None
+    assert store.read_json(s.files.session_path())["ended"].startswith("ended without closing")
+    assert fac.read_usage()[0]["outcome"].startswith("ended without closing")
+    # an older record (no pid_started): a process started after the record was made is not its process
+    old = {k: v for k, v in rec.items() if k != "pid_started"}
+    assert not procs.record_alive({**old, "started_at": procs.started_at() - 3600})
+    assert procs.record_alive({**old, "started_at": time.time()})
+    # and a new session starts
+    s2 = sessions.Session(fac, serve=False)
+    assert s2.previous and s2.previous["pid_started"] is not None
+    s2.end("test over")
+
+
+def test_a_pid_is_told_apart_by_its_start_time():
+    from lab_translator import procs
+    t = procs.started_at()
+    assert t and procs.pid_alive(os.getpid(), t) and not procs.pid_alive(os.getpid(), t - 10)
+    assert not procs.pid_alive(2 ** 22 + 12345) and procs.started_at(2 ** 22 + 12345) is None
+    assert not procs.record_alive({"pid": None})
 
 
 def test_a_user_not_allowed_or_another_accounts_request(fac, wired, monkeypatch):

@@ -201,6 +201,7 @@ def make_server(tool: str, tls_dir: Path, status_dir: Path, port: int, bind: str
     httpd.status_dir = Path(status_dir)
     store.write_json(httpd.status_dir / "web.json", {
         "url": httpd.url, "port": httpd.port, "fingerprint": cert["fingerprint"], "pid": os.getpid(),
+        "pid_started": procs.started_at(),
         "started": time.strftime("%Y-%m-%d %H:%M:%S"), "certificate": cert["cert"], "session": mcp is not None})
     return httpd
 
@@ -208,13 +209,13 @@ def make_server(tool: str, tls_dir: Path, status_dir: Path, port: int, bind: str
 def running(status_dir: Path) -> dict | None:
     """web.json when its server's process still runs, else None."""
     d = store.read_json(Path(status_dir) / "web.json")
-    return d if d.get("url") and procs.pid_alive(d.get("pid")) else None
+    return d if d.get("url") and procs.record_alive(d, "pid_started") else None
 
 
 def port_in_use(status_dir: Path, port: int) -> str:
     """Who holds the port: this tool's server (by its web.json) or another program."""
     d = store.read_json(Path(status_dir) / "web.json")
-    if d.get("port") == port and procs.pid_alive(d.get("pid")):
+    if d.get("port") == port and procs.record_alive(d, "pid_started"):
         what = "a session" if d.get("session") else "the network panel"
         return f"is in use by {what} (pid {d['pid']}): close it first"
     return "is in use by another program"

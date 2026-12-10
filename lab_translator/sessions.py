@@ -202,7 +202,7 @@ class Files:
         d = store.read_json(self.session_path())
         if not d or d.get("ended"):
             return None
-        if procs.pid_alive(d.get("pid")):
+        if procs.record_alive(d):           # the same process (labt 2026.12.10.3: not a reused pid)
             return d
         how, t = "ended without closing (a log-off, or its process was ended)", time.time()
         self.usage(d, how, t)
@@ -219,7 +219,7 @@ class Files:
             if same:
                 if rec.get("ended"):
                     return {"how": rec["ended"], "ended_at": rec.get("ended_at")}
-                return None if procs.pid_alive(rec.get("pid")) else {"how": "ended without closing"}
+                return None if procs.record_alive(rec) else {"how": "ended without closing"}
         return {}
 
     def usage(self, d: dict, outcome: str, end_t: float) -> None:
@@ -268,6 +268,10 @@ class Session:
         if self.mode == "user" and not eff.get("allowed"):
             raise Refused(f"the account {self.user} is not allowed to run {title} through {t}: {ASK}")
         cur = self.files.current()
+        if cur and norm(cur.get("user") or "") == norm(self.user):
+            raise Refused(f"your own session on {title} is still open (since {_hm(cur['started_at'])}, until "
+                          f"{cur.get('until')}; process {cur.get('pid')}): use its window, or end it there "
+                          f"(End session) or from the admin page, then start this again")
         if cur:
             raise Refused(f"{cur.get('display') or cur.get('user')} has {title} (a session since "
                           f"{_hm(cur['started_at'])}, until {cur.get('until')}"
@@ -286,6 +290,7 @@ class Session:
         self.display = eff.get("name") or self.user
         self.id = secrets.token_hex(8)
         self.started = time.time()
+        self.pid_started = procs.started_at()        # tells this process apart from a later one given its pid
         self.expires = self.started + hours * 3600.0
         self.grace_until = None
         self._held = False
@@ -298,7 +303,8 @@ class Session:
         self.network_host = network_host
         self.port = port or self.inst.port
         old = store.read_json(self.files.session_path())
-        self.previous = ({k: old.get(k) for k in ("id", "user", "started_at", "ended", "ended_at", "pid")}
+        self.previous = ({k: old.get(k) for k in ("id", "user", "started_at", "ended", "ended_at", "pid",
+                                                    "pid_started")}
                          if old.get("started_at") else None)
         self.server = None
         if serve:
@@ -411,7 +417,8 @@ class Session:
     # ---- the record
     def to_dict(self) -> dict:
         return {"id": self.id, "tool": self.inst.tool, "user": self.user, "display": self.display, "mode": self.mode,
-                "pid": os.getpid(), "host": socket.gethostname(), "started": _iso(self.started),
+                "pid": os.getpid(), "pid_started": self.pid_started, "host": socket.gethostname(),
+                "started": _iso(self.started),
                 "started_at": self.started, "expires": _iso(self.expires), "expires_at": self.expires,
                 "until": self.until_text(), "paired": bool(self.token_hash),
                 "paired_at": _iso(self.paired_at) if self.paired_at else None, "request": self.request,
