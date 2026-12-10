@@ -50,7 +50,6 @@ from pathlib import Path
 from . import PROTOCOL, __version__
 
 KIT = Path(__file__).with_name("client_kit")
-SHIPPED = Path(__file__).with_name("client_tools")       # labt's own lists, only while labt builds for an instrument
 LABT_REPO = "https://github.com/feranick/lab_translator"
 TARGETS = ("windows-x64", "macos-arm64", "macos-x64", "linux-x64")
 FUSE = "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2"
@@ -91,18 +90,12 @@ def read_tools(tools) -> list:
             if t["name"] not in LOCAL]
 
 
-def shipped() -> dict:
-    """{tool: [its tools]} labt itself still carries (labt's own release, until each translator releases its own)."""
-    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(SHIPPED.glob("*.json"))}
-
-
 def script(tool: str | None = None, tools: list | None = None, title: str | None = None,
            repo: str | None = None) -> str:
-    """The client as one script: labt's version and protocol put in, and the instrument it is for (or, for any
-    instrument, the lists labt still carries)."""
+    """The client as one script: labt's version and protocol put in, and the instrument it is for."""
     src = (KIT / "index.js").read_text(encoding="utf-8")
     built = {"tool": tool, "title": title or tool, "release": f"{repo.rstrip('/')}/releases/latest" if repo else None}
-    embedded = {tool: tools or []} if tool else shipped()
+    embedded = {tool: tools or []} if tool else {}
     for old, new in (("'__LABT_VERSION__'", json.dumps(__version__)), ("'__LABT_PROTOCOL__'", json.dumps(str(PROTOCOL))),
                      ("/*__LABT_TOOLS__*/null", json.dumps(embedded)),
                      ("/*__LABT_INSTRUMENT__*/null", json.dumps(built) if tool else "null")):
@@ -193,8 +186,7 @@ def check_tool(tool: str | None) -> str | None:
 
 def build(out_dir, tool: str | None = None, tools=None, title: str | None = None, keywords=(),
           repo: str | None = None, version: str | None = None) -> list[Path]:
-    """The script, the Claude desktop extension and the one-line installer (and, for labt's own release, one
-    extension per instrument labt still carries)."""
+    """The script, the Claude desktop extension and the one-line installer."""
     tool = check_tool(tool)
     if tool and tools is None:
         raise SystemExit("--tool needs --tools (the translator's client_tools/<tool>.json)")
