@@ -25,8 +25,6 @@ import threading
 import time
 from pathlib import Path
 
-import filelock
-
 from . import procs, store
 
 _HELD: dict[str, tuple] = {}            # the locks this process holds: os lock path -> (FileLock, request)
@@ -58,6 +56,7 @@ class InstrumentLock:
 
     def _os_held(self) -> bool | None:
         """Whether another process holds the operating-system lock (None: it cannot be told)."""
+        import filelock
         fl = filelock.FileLock(str(self.os_path), timeout=0, thread_local=False)
         try:
             fl.acquire()
@@ -90,6 +89,7 @@ class InstrumentLock:
         if mine:
             return None if mine[1] == request else (self.record() or {"request": mine[1]})
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        import filelock
         fl = filelock.FileLock(key, timeout=0, thread_local=False)
         for attempt in range(3):            # a holder() probing it for a moment is not a holder
             try:

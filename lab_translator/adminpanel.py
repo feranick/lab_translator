@@ -25,7 +25,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from urllib.parse import parse_qs, urlsplit
 
 from . import __version__, store, tls, web
@@ -355,6 +354,7 @@ def main(fac: Facility, ssh: str | None = None, port: int = 0, open_browser: boo
         print(f"{t} admin page: {httpd.url}\n(this window keeps it running: close it, or Ctrl+C, to stop)", flush=True)
         if open_browser:
             try:
+                import webbrowser
                 webbrowser.open(httpd.url)
             except Exception:  # noqa: BLE001
                 pass
