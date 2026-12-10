@@ -1,0 +1,27 @@
+# The tests on the simulator ({{ prefix }}_MODE=sim), on Linux and Windows, at every push.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+{%- raw %}
+    runs-on: ${{ matrix.os }}
+{%- endraw %}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The tests (simulator)
+        run: |
+          python installer/labt.py install
+          python -m pip install -e ".[mcp,test]"
+          python -m pytest -q -p no:cacheprovider tests

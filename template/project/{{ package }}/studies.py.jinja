@@ -1,0 +1,80 @@
+"""studies.py: the study format: what a chat may ask, how it is checked, how long it takes.
+
+A request is {name: study}; each study has a `kind`. TEMPLATE: the two kinds here are placeholders that show the
+machinery: `wait` (something that takes a while; STOP ends it), and `move` (something a person must allow first:
+the go-ahead). Replace them with {{ title }}'s own kinds (GUIDE.md, "The study format"); keep every error saying the
+fix.
+"""
+from __future__ import annotations
+
+KINDS = ("wait", "move")
+DEFAULT_KINDS = ("wait",)                   # what a facility user may run until an admin allows more
+GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at the PC (or in the chat if allowed)
+
+FORMAT = {
+    "kinds": {
+        "wait": {"seconds": "how long (0.1 to the profile's study_minutes_max)", "example": {"kind": "wait",
+                                                                                           "seconds": 2}},
+        "move": {"to_mm": "where to (|to_mm| <= the profile's move_max_mm); a person allows it first (the go-ahead)",
+                 "example": {"kind": "move", "to_mm": 1.5}},
+    },
+    "conventions": "A request is {name: study}; studies run in their order. Units: s, mm.",
+}
+
+
+def estimate_s(study: dict) -> float:
+    k = study.get("kind")
+    if k == "wait":
+        return float(study.get("seconds") or 0)
+    if k == "move":
+        return 2.0
+    return 0.0
+
+
+def check(name: str, study, prof: dict) -> list[str]:
+    """Every error in one study, each saying the fix."""
+    if not isinstance(study, dict):
+        return [f"{name}: a study is an object with a kind ({', '.join(KINDS)})"]
+    k = study.get("kind")
+    if k not in KINDS:
+        return [f"{name}: kind {k!r} is not one of {', '.join(KINDS)}"]
+    lim = prof["limits"]
+    errors = []
+    if k == "wait":
+        s = study.get("seconds")
+        if not isinstance(s, (int, float)) or isinstance(s, bool) or s < 0.1:
+            errors.append(f"{name}: seconds: a number, at least 0.1")
+        elif s > lim["study_minutes_max"] * 60:
+            errors.append(f"{name}: seconds {s:g} is over the longest study ({lim['study_minutes_max']:g} min): "
+                          "split it")
+    if k == "move":
+        to = study.get("to_mm")
+        if not isinstance(to, (int, float)) or isinstance(to, bool):
+            errors.append(f"{name}: to_mm: a number (mm)")
+        elif abs(to) > lim["move_max_mm"]:
+            errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
+    extra = set(study) - {"kind", "seconds", "to_mm"}
+    if extra:
+        errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
+    return errors
+
+
+def validate(studies, prof: dict) -> dict:
+    """{ok, studies: {name: {ok, kind, errors, estimate_s}}, order, minutes, errors}."""
+    if not isinstance(studies, dict) or not studies:
+        return {"ok": False, "studies": {}, "order": [], "minutes": 0, "errors": ["studies: {name: study}, at least one"]}
+    out, total = {}, 0.0
+    for name, s in studies.items():
+        errs = check(name, s, prof)
+        est = estimate_s(s) if isinstance(s, dict) else 0
+        total += est
+        out[name] = {"ok": not errs, "kind": s.get("kind") if isinstance(s, dict) else None, "errors": errs,
+                     "estimate_s": round(est, 1)}
+    return {"ok": all(r["ok"] for r in out.values()), "studies": out, "order": list(studies),
+            "minutes": round(total / 60.0, 2), "errors": []}
+
+
+def question_text(names: list[str], studies: dict) -> str:
+    """The go-ahead's question: what will move or open, and how far. TEMPLATE: {{ title }}'s own words."""
+    where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in names)
+    return (f"{{ tool }} will move {{ title }} ({where}). Is the way clear, and may it move? Answer yes or no.")

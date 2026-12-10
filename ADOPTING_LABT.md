@@ -1,7 +1,7 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.10.7, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
-section 11) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
+Version 2026.12.10.8, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
+section 11, 2026.12.10.8 for section 12) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -24,6 +24,7 @@ Contents: [1 Why](#1-why) · [2 Ground rules](#2-ground-rules) · [3 labt in one
 [8 What each translator gains](#8-what-each-translator-gains) · [9 Done when](#9-done-when) ·
 [10 Your own client (labt .26): what each translator does now](#10-your-own-client-labt-26-what-each-translator-does-now) ·
 [11 labt's request machinery (2026.12.10.6)](#11-labts-request-machinery-2026121006) ·
+[12 A new translator: the template](#12-a-new-translator-the-template-labt-2026121008) ·
 [Appendix A: dsxt's code](#appendix-a-dsxts-code-the-reference)
 
 ---
@@ -851,10 +852,11 @@ entries that still run labt's program).
 
 ### 10.4 A new translator
 
-Steps 2-4 (the `Instrument`, `FAC`, the session's tools), then 10.1: its client exists as soon as its first tag runs
-the `client` job. Choose a tool name that no other translator uses (it names the entry, the program and the folder);
-labt-client refuses a session of another tool before sending the code, so a clash is caught, but users would see two
-entries of one name.
+Start from the translator template (section 12): its project already has the `Instrument`, `FAC`, the session's
+tools, `client_tools/<tool>.json` and the release's `client` job, so its client exists as soon as its first tag runs.
+Choose a tool name that no other translator uses (it names the entry, the program and the folder); labt-client
+refuses a session of another tool before sending the code, so a clash is caught, but users would see two entries of
+one name.
 
 ## 11. labt's request machinery (2026.12.10.6)
 
@@ -1020,6 +1022,49 @@ then let the translator's whole test suite say what changed in meaning. Step by 
   immediate stop, with `requests.cancel(folder, by)` as the request's record of it.
 - Its numbered question and `answer.json` are labt's `goahead` with the question's id (the same protocol).
 - `results.json` and `partial_results.json` are phnt's own: keep them, or write them through `write_result` per study.
+
+## 12. A new translator: the template (labt 2026.12.10.8)
+
+The sections above move an existing translator onto labt. A new instrument does not repeat them: it starts from
+labt's translator template, which holds what every translator has (the project's shape) wired to labt (the facility
+layer and the request machinery), and runs end to end on a simulated instrument as generated.
+
+```
+pip install copier
+copier copy --vcs-ref 2026.12.10.8 https://github.com/feranick/lab_translator.git ~/Software/<package>
+cd ~/Software/<package> && python installer/labt.py install && pip install -e ".[mcp,test]" && pytest -q tests
+```
+
+The questions: the tool name, what people call the instrument ("the DSX"), its own name, the package
+(`<tool>_translator`), the environment variables' prefix, the session's port, the repository, the author, the labt
+it pins (this one), its first version (YYYY.MM.DD.N).
+
+**What a generated project holds.** `config` (the `<PREFIX>_*` settings and folders), `profile` (the instrument's
+limits, `reviewed`, the go-ahead's settings), `instrument` (the verbs, and a simulator behind them), `studies` (the
+kinds, their checks with the fix in every error, estimates, the go-ahead's question), `facility` (the `Instrument`
+and `FAC`, lazy tools, the lock holder, `other_session`), `runner` (labt's lock, the go-ahead, STOP between and
+inside studies, the heartbeat, the set-up put back, the usage line; started with `procs.spawn_detached`), `api` and
+`mcp_server` (study_format, validate_studies, instrument, run_studies, study_status, confirm, cancel, jobs; the
+facility's rules; `wait_cap`), `cli`, `facility_session` (the panel of labt's session window), `winsetup` (labt's
+helpers), `client_tools/<tool>.json`, `installer/labt.py`, the tests (12: validation, a request, the go-ahead yes
+and no and from the chat only when allowed, STOP, one request at a time, the detached runner, the command line, a
+user's allowed kinds and caps, the facility's lock, a paired session over HTTPS, the client's tool list), the
+workflows (the tests on Linux and Windows; the release's `client` job on labt's `client.yml@<tag>`), `README`,
+`CHANGELOG`, `planning`, and `GUIDE.md`.
+
+**What is left to the instrument**, each place marked `TEMPLATE:`: the control surface behind `instrument.py`, the
+study kinds (`studies.py`, `runner.KIND_RUNNERS`), the profile's limits and the `Limit`s an admin may lower, the MCP
+instructions, the installer of the instrument PC. `GUIDE.md` says how ls6t, phnt and dsxt each did these, and what
+they learned (control surface in order: an SDK, the software's scripting, its user interface; read back; safety and
+the go-ahead; STOP; phases at the instrument; the pitfalls of section 7).
+
+**Kept in step.** labt's `tests/test_template.py` generates a project at every labt release and runs its tests
+against that labt, and checks that `copier.yml` pins it: the template cannot fall behind labt. A project brings the
+template's later changes with `copier update`; it moves its labt pin and its `client.yml@` tag together.
+
+**The existing translators** do not regenerate: they keep their shape and adopt labt's parts (sections 10 and 11).
+The template is their common shape written down; where one of them differs from it without a reason of its
+instrument, the template's way is the one to converge on.
 
 ---
 

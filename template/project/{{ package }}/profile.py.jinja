@@ -1,0 +1,55 @@
+"""profile.py: the machine profile: what this instrument allows, set by a person who knows it (reviewed: true).
+
+Every limit a study is checked against comes from here: the instrument's own maxima (`limits`, labt's facility
+policy lowers them per account, never raises them) and how the operator is asked (`operator`). The simulator runs
+without a reviewed profile; the instrument does not.
+"""
+from __future__ import annotations
+
+import copy
+
+from lab_translator import store
+
+from . import config
+
+# TEMPLATE: the instrument's own limits and choices. Each limit here that labt's facility policy may lower is a
+# Limit in facility.py (its key, label, unit and this path in the profile).
+DEFAULTS = {
+    "reviewed": False,                   # a person checked these values against the instrument
+    "limits": {
+        "study_minutes_max": 10.0,       # the longest study
+        "move_max_mm": 5.0,              # TEMPLATE: the farthest the placeholder `move` goes (an axis, a stage)
+    },
+    "operator": {
+        "chat_answers": False,           # the go-ahead may be answered in the chat (confirm): a person turns it on
+        "answer_wait_min": 10.0,         # no answer to the go-ahead in this time: the request ends without moving
+    },
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load() -> dict:
+    return _merge(DEFAULTS, store.read_json(config.profile_path()) or {})
+
+
+def save(prof: dict) -> None:
+    config.profile_path().parent.mkdir(parents=True, exist_ok=True)
+    store.write_json(config.profile_path(), prof)
+
+
+def set_value(key: str, value) -> dict:
+    """`{{ tool }} profile set limits.move_max_mm 2`: one value, by its dotted key (a person's command)."""
+    prof = store.read_json(config.profile_path()) or {}
+    d = prof
+    parts = key.split(".")
+    for p in parts[:-1]:
+        d = d.setdefault(p, {})
+    d[parts[-1]] = value
+    save(prof)
+    return load()

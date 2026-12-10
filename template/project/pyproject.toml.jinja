@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "{{ package | replace('_', '-') }}"
+dynamic = ["version"]      # from {{ package }}/__init__.py: the one place it is set
+description = "Studies (JSON) -> {{ title }} ({{ instrument_name }}); checked results, CLI and MCP server, on labt"
+readme = "README.md"
+requires-python = ">=3.10"
+{%- if author %}
+authors = [{ name = "{{ author }}" }]
+{%- endif %}
+dependencies = [
+    "lab_translator=={{ labt_version }}",           # labt: the facility layer (installer/labt.py fetches its tag)
+    # TEMPLATE: the instrument's own libraries (its SDK, numpy for its data...): as many as it needs
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+test = ["pytest>=7"]
+
+[project.scripts]
+{{ tool }} = "{{ package }}.cli:main"
+{{ tool }}-mcp = "{{ package }}.mcp_server:main"
+
+[tool.setuptools]
+packages = ["{{ package }}"]
+
+[tool.setuptools.dynamic]
+version = { attr = "{{ package }}.__version__" }

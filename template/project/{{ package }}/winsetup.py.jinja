@@ -1,0 +1,32 @@
+"""winsetup.py: what the Windows installer runs after copying the files (labt's helpers; GUIDE.md, "The installer").
+
+  python -m {{ package }}.winsetup check      every import the installed commands need, logged
+"""
+from __future__ import annotations
+
+import sys
+
+from lab_translator import winsetup as W
+
+MODULES = ["lab_translator", "{{ package }}", "mcp"]          # TEMPLATE: the instrument's own libraries too
+
+
+def check(log: W.Log | None = None) -> bool:
+    log = log or W.Log()
+    ok = W.check_imports(MODULES, log, also=["{{ package }}.mcp_server"])
+    if ok:
+        log("the MCP server loads")
+    return ok
+
+
+def main(argv=None) -> int:
+    a = list(sys.argv[1:] if argv is None else argv)
+    if a[:1] == ["check"]:
+        log = W.Log()
+        return W.exit_code(check(log), log)
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

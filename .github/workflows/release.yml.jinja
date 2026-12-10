@@ -1,0 +1,38 @@
+# On a version tag (YYYY.MM.DD.N): the tests, then {{ tool }}'s own labt-client, built from client_tools/{{ tool }}.json by
+# labt's reusable workflow, tested on Linux, macOS and Windows and attached to the tag's release
+# (labt-client-{{ tool }}.mcpb, labt-client-{{ tool }}-setup.exe, install-labt-client-{{ tool }}.sh, the programs).
+# The client job's @tag is the labt that pyproject.toml pins: move them together.
+# TEMPLATE: the Windows installer for the instrument PC joins here when it exists (GUIDE.md, "The installer").
+name: release
+
+on:
+  push:
+    tags: ["20*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          python installer/labt.py install
+          python -m pip install -e ".[mcp,test]"
+          python -m pytest -q -p no:cacheprovider tests
+
+  client:
+    needs: tests
+    uses: feranick/lab_translator/.github/workflows/client.yml@{{ labt_version }}
+    permissions:
+      contents: write
+    with:
+      tool: {{ tool }}
+      title: "{{ title }} ({{ instrument_name }})"       # TEMPLATE: what people call the instrument
+      keywords: "instrument"                            # TEMPLATE: for the Claude desktop extension
+      labt_install: python installer/labt.py install

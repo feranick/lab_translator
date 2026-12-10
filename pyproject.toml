@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.2"]                 # the session's /mcp (the translator has it already)
-test = ["pytest>=7", "pytest-timeout>=2"]
+test = ["pytest>=7", "pytest-timeout>=2", "copier>=9"]      # copier: tests/test_template.py generates a project
 
 [project.scripts]
 labt-client = "lab_translator.client:main"

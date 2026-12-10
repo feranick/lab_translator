@@ -1,0 +1,88 @@
+"""instrument.py: {{ title }} itself: the few verbs {{ tool }} needs, and a simulator behind the same verbs.
+
+TEMPLATE: this is the instrument's part, written for {{ title }} (GUIDE.md, "Finding the control surface"):
+`Instrument` is what every study and the session window use, and nothing else talks to the instrument. Keep it
+small: a few verbs, each one read back after it acts (never assume a setting took), each one stoppable where the
+instrument allows (`stopped()` is checked while it waits). `Simulated` answers the same verbs from a file, so the
+whole project runs and is tested with no instrument (`{{ prefix }}_MODE=sim`).
+"""
+from __future__ import annotations
+
+import time
+
+from lab_translator import store
+
+from . import config
+
+
+class Stopped(Exception):
+    """STOP arrived while the instrument acted."""
+
+
+class Instrument:
+    """The verbs {{ tool }} uses. TEMPLATE: implement them for {{ title }} (its SDK, its software's scripting, or its
+    user interface as the last resort), each reading back what it did."""
+
+    def status(self) -> dict:
+        """The instrument now: whether it can be reached, and what the session window and `instrument` show."""
+        raise NotImplementedError
+
+    def wait(self, seconds: float, stopped) -> dict:
+        """The placeholder study kind `wait`: TEMPLATE: replace with the instrument's own measurement."""
+        raise NotImplementedError
+
+    def move(self, to_mm: float, stopped) -> dict:
+        """The placeholder study kind `move`, something a person must allow first (the go-ahead): TEMPLATE."""
+        raise NotImplementedError
+
+    def stop_now(self) -> None:
+        """Stop what the instrument is doing at once (STOP), where it can."""
+
+    def restore(self, before: dict) -> dict:
+        """Put back the set-up a request changed (the request's last step, however it ended)."""
+        return {}
+
+
+class Simulated(Instrument):
+    """The same verbs, answered from out/sim_instrument.json: any computer, no instrument."""
+
+    def _path(self):
+        return config.out_dir() / "sim_instrument.json"
+
+    def _state(self) -> dict:
+        return {"position_mm": 0.0, **(store.read_json(self._path()) or {})}
+
+    def status(self) -> dict:
+        return {"reachable": True, "simulated": True, **self._state()}
+
+    def wait(self, seconds: float, stopped) -> dict:
+        end = time.monotonic() + float(seconds)
+        while time.monotonic() < end:
+            if stopped():
+                raise Stopped("STOP while waiting")
+            time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        return {"waited_s": float(seconds)}
+
+    def move(self, to_mm: float, stopped) -> dict:
+        start = self._state()["position_mm"]
+        steps = 10
+        for k in range(1, steps + 1):
+            if stopped():
+                raise Stopped("STOP during the move")
+            pos = start + (float(to_mm) - start) * k / steps
+            self._path().parent.mkdir(parents=True, exist_ok=True)
+            store.write_json(self._path(), {**self._state(), "position_mm": round(pos, 6)})
+            time.sleep(0.02)
+        return {"position_mm": self._state()["position_mm"]}          # read back, as the real one must
+
+    def restore(self, before: dict) -> dict:
+        if "position_mm" in before:
+            store.write_json(self._path(), {**self._state(), "position_mm": before["position_mm"]})
+        return {"position_mm": self._state()["position_mm"]}
+
+
+def connect() -> Instrument:
+    """The instrument, or the simulator in sim mode. TEMPLATE: return the real one here."""
+    if config.simulated():
+        return Simulated()
+    raise RuntimeError("{{ title }} is not connected yet: TEMPLATE (instrument.py); meanwhile {{ prefix }}_MODE=sim")

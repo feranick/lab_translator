@@ -1,0 +1,4 @@
+{
+  "settle": {"kind": "wait", "seconds": 1},
+  "shift": {"kind": "move", "to_mm": 1.5}
+}

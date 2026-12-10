@@ -1,0 +1,136 @@
+[
+ {
+  "name": "study_format",
+  "description": "The study format (the kinds, their keys and an example of each), this account's limits, which kinds need a\nperson's go-ahead, and {{ tool }}'s status. Read it first.",
+  "inputSchema": {
+   "properties": {},
+   "title": "study_formatArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "validate_studies",
+  "description": "Static checks of {name: study}: {ok, studies: {name: {ok, kind, errors (each says the fix), estimate_s}},\norder, minutes, errors}.",
+  "inputSchema": {
+   "properties": {
+    "studies": {
+     "additionalProperties": true,
+     "title": "Studies",
+     "type": "object"
+    }
+   },
+   "required": [
+    "studies"
+   ],
+   "title": "validate_studiesArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "instrument",
+  "description": "The instrument now, read only: whether it can be reached, its state, and the request that holds it.",
+  "inputSchema": {
+   "properties": {},
+   "title": "instrumentArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "run_studies",
+  "description": "Validate {name: study} and start the request in its own process; returns within wait_s (<= 45) with the\nrequest id and its progress (or awaiting_confirmation, or the refusal with every error).",
+  "inputSchema": {
+   "properties": {
+    "studies": {
+     "additionalProperties": true,
+     "title": "Studies",
+     "type": "object"
+    },
+    "wait_s": {
+     "default": 40,
+     "title": "Wait S",
+     "type": "number"
+    }
+   },
+   "required": [
+    "studies"
+   ],
+   "title": "run_studiesArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "study_status",
+  "description": "Progress (state, stage, study i of n) or, once it ended, each study's result and what was put back.\nawaiting_confirmation when the go-ahead waits. Waits up to wait_s (<= 50) for a change.",
+  "inputSchema": {
+   "properties": {
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "wait_s": {
+     "default": 40,
+     "title": "Wait S",
+     "type": "number"
+    }
+   },
+   "required": [
+    "request"
+   ],
+   "title": "study_statusArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "confirm",
+  "description": "The person's own answer (yes or no) to the go-ahead, only when awaiting_confirmation.answer_in lists the chat.\nShow the person the question word for word and call this only with the answer they gave: never answer for the\nperson. In a facility session: this account's requests only.",
+  "inputSchema": {
+   "properties": {
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "answer": {
+     "title": "Answer",
+     "type": "string"
+    },
+    "question_id": {
+     "default": "",
+     "title": "Question Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "answer"
+   ],
+   "title": "confirmArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "cancel",
+  "description": "STOP a request: it stops at once, puts the set-up back and keeps what is done. No question first.",
+  "inputSchema": {
+   "properties": {
+    "request": {
+     "title": "Request",
+     "type": "string"
+    }
+   },
+   "required": [
+    "request"
+   ],
+   "title": "cancelArguments",
+   "type": "object"
+  }
+ },
+ {
+  "name": "jobs",
+  "description": "Recent requests (state, who, studies) and who holds the instrument.",
+  "inputSchema": {
+   "properties": {},
+   "title": "jobsArguments",
+   "type": "object"
+  }
+ }
+]

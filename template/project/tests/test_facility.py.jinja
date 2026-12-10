@@ -1,0 +1,99 @@
+"""On a facility PC (labt): the facility folder, a user's limits and kinds, a session over HTTPS, the client's tools."""
+import json
+import ssl
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from lab_translator import build_client, sessions
+
+from {{ package }} import api, config, mcp_server
+from {{ package }}.facility import FAC, INSTRUMENT
+
+TOOLS = Path(__file__).resolve().parents[1] / "client_tools" / "{{ tool }}.json"
+
+
+@pytest.fixture()
+def facility(env, monkeypatch):
+    FAC.init()
+    FAC.clear_cache()
+    assert config.facility_active() and FAC.active()
+    return FAC
+
+
+def _as_admin(monkeypatch, pol, change):
+    """The admin page's change, made here as the facility folder's owner (its admin on Linux and macOS)."""
+    monkeypatch.delenv("{{ prefix }}_ACCESS")
+    FAC.save_policy(pol, change)
+    monkeypatch.setenv("{{ prefix }}_ACCESS", "user")
+    FAC.clear_cache()
+
+
+def test_a_user_runs_what_the_admin_allows(facility, monkeypatch):
+    from lab_translator.facility import current_user
+    monkeypatch.setenv("{{ prefix }}_ACCESS", "user")
+    FAC.clear_cache()
+    st = api.study_format()["status"]["facility"]
+    assert st["mode"] == "user" and not st["allowed"]                         # no account until the admin allows it
+    assert not api.validate_request({"w": {"kind": "wait", "seconds": 1}})["ok"]
+    pol, _ = FAC.load_policy()
+    pol["users"][current_user()] = {"allowed": True}
+    _as_admin(monkeypatch, pol, "test: allowed")
+    assert api.validate_request({"w": {"kind": "wait", "seconds": 1}})["ok"]
+    r = api.validate_request({"m": {"kind": "move", "to_mm": 1}})           # not among the default kinds
+    assert not r["ok"] and "not allowed" in " ".join(r["errors"]) and "admin" in " ".join(r["errors"])
+    pol["users"][current_user()] = {"allowed": True, "kinds": ["wait", "move"], "limits": {"move_max_mm": 1}}
+    _as_admin(monkeypatch, pol, "test: move, capped")
+    assert api.validate_request({"m": {"kind": "move", "to_mm": 1}})["ok"]
+    r = api.validate_request({"m": {"kind": "move", "to_mm": 2}})           # beyond the facility's cap
+    assert not r["ok"] and "1 mm" in " ".join(r["errors"])
+
+
+def test_the_lock_is_the_facility_s(facility):
+    assert config.lock_path() == FAC.live_dir() / "sim_lock.json"
+
+
+@pytest.fixture()
+def session(facility, monkeypatch):
+    monkeypatch.setattr(INSTRUMENT, "port", 0)
+    monkeypatch.setattr(sessions, "END_ANSWER_S", 0.1)
+    s = sessions.Session(FAC, network_host="127.0.0.1")
+    s.serve_in_background()
+    yield s
+    if not s.ended:
+        s.end("test over")
+    s.close(wait=False)
+
+
+def _rpc(s, method, params=None, token=None):
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    h = {"Content-Type": "application/json", "Host": f"127.0.0.1:{s.port}"}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    with urllib.request.urlopen(urllib.request.Request(f"https://127.0.0.1:{s.port}/mcp", data=body, headers=h),
+                                context=ctx, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def _call(s, name, args, token=None):
+    res = _rpc(s, "tools/call", {"name": name, "arguments": args}, token)["result"]
+    return res.get("isError", False), json.loads(res["content"][0]["text"])
+
+
+def test_a_paired_chat_runs_the_tools(session):
+    names = [t["name"] for t in _rpc(session, "tools/list")["result"]["tools"]]
+    assert names[0] == "pair" and set(mcp_server.USER_TOOLS) <= set(names)
+    tok = _call(session, "pair", {"code": session.code})[1]["token"]
+    err, out = _call(session, "validate_studies", {"studies": {"w": {"kind": "wait", "seconds": 1}}}, tok)
+    assert not err and out["ok"]
+    err, out = _call(session, "study_format", {}, tok)
+    assert not err and "wait" in out["format"]["kinds"]
+
+
+def test_the_client_tool_list_is_current():
+    """client_tools/{{ tool }}.json is what labt-client-{{ tool }} shows before pairing: regenerate it when the tools change
+    (python -m lab_translator.build_client tools --instrument {{ package }}.facility:INSTRUMENT --out client_tools/{{ tool }}.json)."""
+    assert build_client.stale_tools(TOOLS, INSTRUMENT) == []

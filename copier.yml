@@ -1,0 +1,64 @@
+# labt's translator template (labt 2026.12.10.8): a new translator for a new instrument, on labt, ready to run on a
+# simulated instrument; its development is then about the instrument. See template/README.md.
+#
+#   pip install copier
+#   copier copy --vcs-ref <labt tag> https://github.com/feranick/lab_translator.git <folder>
+#   copier update            (later, in the project: the template's changes since, with the answers kept)
+#
+# What the project holds, and what is left to the instrument: template/project/GUIDE.md (it travels with the project).
+_min_copier_version: "9.0.0"
+_subdirectory: template/project
+_templates_suffix: .jinja
+_answers_file: .copier-answers.yml
+
+tool:
+  type: str
+  help: "The translator's tool name: short and lowercase, used for commands, files and the chat's entry (dsxt, phnt, ls6t)"
+  validator: "{% if not (tool | regex_search('^[a-z][a-z0-9]{1,15}$')) %}2-16 lowercase letters and digits, a letter first{% endif %}"
+
+title:
+  type: str
+  help: "What people call the instrument, with 'the' ('the DSX', 'the Phenom', 'the Raman')"
+  default: "the {{ tool | upper }}"
+
+instrument_name:
+  type: str
+  help: "The instrument's own name, as on its label or in its software ('DSX10-UZH')"
+  default: "{{ tool | upper }}-1"
+
+package:
+  type: str
+  help: "The Python package's name"
+  default: "{{ tool }}_translator"
+  validator: "{% if not (package | regex_search('^[a-z][a-z0-9_]{1,40}$')) %}a Python package name: lowercase letters, digits and _{% endif %}"
+
+prefix:
+  type: str
+  help: "The prefix of its environment variables (<PREFIX>_HOME, <PREFIX>_MODE, <PREFIX>_FACILITY...)"
+  default: "{{ tool | upper }}"
+
+port:
+  type: int
+  help: "The facility session's HTTPS port on the instrument PC (one per translator on a PC: dsxt 8873, phnt 8773)"
+  default: 8890
+
+repo:
+  type: str
+  help: "The translator's GitHub repository (its releases hold its labt-client)"
+  default: "https://github.com/YOU/{{ package }}"
+
+author:
+  type: str
+  help: "Its author, for pyproject.toml"
+  default: ""
+
+labt_version:
+  type: str
+  help: "The labt tag it pins (pyproject, the release workflow's client.yml@)"
+  default: "2026.12.10.8"
+
+version:
+  type: str
+  help: "{{ tool }}'s first version, YYYY.MM.DD.N (today's date)"
+  default: "{{ labt_version[:10] }}.1"
+  validator: "{% if not (version | regex_search('^20[0-9]{2}[.][0-9]{2}[.][0-9]{2}[.][0-9]+$')) %}YYYY.MM.DD.N{% endif %}"

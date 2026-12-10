@@ -247,12 +247,14 @@ paper section 11). dsxt adopted them (2026.12.10.3-.5) and passed at the DSX thr
 the go-ahead in the session window, STOP, an image); single mode and L1-L4 to finish. The white paper's 11.3-11.4
 say how, for ls6t and phnt (labt 2026.12.10.7). Next: the template, built on them.
 
-**How it is made.** Copier (`copier copy gh:feranick/lab_translator --vcs-ref <tag> --subdirectory template <folder>`:
+**Done (labt 2026.12.10.8): the template.** Copier, the guide inside the template (`template/project/GUIDE.md`, it travels with each project); questions: tool, title, instrument_name, package, prefix, port, repo, author, labt_version, version. A generated project passes its 12 tests on the simulator; `tests/test_template.py` keeps it so at every labt release. White paper section 12. Next: the first new instrument generated from it, and what it teaches goes back into the template or the guide.
+
+**How it is made.** Copier (`copier copy --vcs-ref <tag> https://github.com/feranick/lab_translator.git <folder>`, `_subdirectory` set in `copier.yml`:
 tool name, title, package, port, repository), whose update path brings later template changes into a project;
 labt's CI generates a project on each tag and runs its tests, so the template never falls behind labt.
 
 **To settle first.**
 1. ~~Whether some of the request machinery is generic enough to move into labt~~: compared 2026-12-10 (the table
    above): the lock, the request folder, STOP and the go-ahead move into labt first; Nicola decides the order.
-2. Copier or cookiecutter (Copier's update path is the reason to prefer it).
-3. Where the guidance lives: in `template/` (it travels with a generated project) or in the white paper.
+2. ~~Copier or cookiecutter~~: Copier (decided 2026-12-10, for its update path).
+3. ~~Where the guidance lives~~: in the template (`GUIDE.md`, generated with each project); the white paper's section 12 points to it.
