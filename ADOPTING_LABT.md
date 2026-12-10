@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.9, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
+Version 2026.12.10.2, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -470,13 +470,14 @@ Both instruments already run in facility mode. After the update, on each PC:
      `labt-client-setup.exe`, `install-labt-client.sh`). Most people use one instrument at a time. Chat apps read a
      server's tools when they start (Claude desktop ignores `list_changed`), so after pairing with another
      instrument than the app listed, the chat reaches its tools through labt-client's own `instrument_tools` and
-     `call` until the app's next restart (labt .27; before, a restart: `pair` says so, `tools_through_call`,
-     `note`). Pairing with another instrument replaces the first. **A translator's tools may not be named `pair`,
+     `call` until the app's next restart (2026.12.09.27; before, a restart: `pair` says so, `tools_through_call`,
+     `note`). It keeps a pairing per instrument, so one chat uses several (2026.12.10.2: `call` and
+     `instrument_tools` take `instrument`; tools by name go to the instrument whose tools the app listed). **A
+     translator's tools may not be named `pair`,
      `check_connection`, `instrument_tools` or `call`**: they are labt-client's own.
-   - **An entry per instrument for several at once**, from **the translator's own** releases (labt .26):
-     `labt-client-<tool>.mcpb`, `labt-client-<tool>-setup.exe`, `install-labt-client-<tool>.sh`. A chat app runs an
-     MCP server once for all its chats, so one entry is one pairing and one tool list for every chat; two instruments
-     at the same time need two entries. An instrument's entry carries its tools (no restart) and refuses another
+   - **An entry per instrument**, from **the translator's own** releases (labt .26): `labt-client-<tool>.mcpb`,
+     `labt-client-<tool>-setup.exe`, `install-labt-client-<tool>.sh`: its tools listed by name from the start, one
+     pairing. An instrument's entry carries its tools (no restart) and refuses another
      instrument's session **before** sending the code (labt .14: the Phenom's extension was installed for the DSX and
      paired with it). Each is self-contained: its own program (`labt-client-<tool>[.exe]`, its own folder and
      uninstaller on Windows), so installing or removing one instrument never touches another's or labt's.

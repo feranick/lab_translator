@@ -55,7 +55,7 @@ def test_pair_list_and_call(env, sess):
     r = result_json(out[3][0])
     assert r["ok"] and r["instrument_name"] == "FAKE-1" and "token" not in r
     st = json.loads((Path(env["HOME"]) / ".labt-client" / "fake" / "session.json").read_text())
-    assert st["tool"] == "fake" and st["token"]
+    assert st["current"] == "fake" and st["sessions"]["fake"]["token"]
     out = talk(env, [rpc(4, "tools/list"), rpc(5, "tools/call", {"name": "run_studies",
                                                                  "arguments": {"studies": {}}})])
     assert {"study_format", "run_studies"} <= {t["name"] for t in out[4][0]["result"]["tools"]}
@@ -92,12 +92,13 @@ def test_the_entry_for_any_instrument_needs_no_restart(env, sess):
                                                                         "fingerprint": fp}})], name=None)
     r = result_json(out[1][0])
     assert r["ok"] and r["tools_through_call"] and "no restart is needed" in r["note"]
+    talk(env, [rpc(9, "tools/list")], name=None)                     # the app lists the tools again (a restart)
     out = talk(env, [rpc(2, "tools/call", {"name": "pair", "arguments": {"address": addr, "code": sess.new_code(),
                                                                         "fingerprint": fp}})], name=None)
-    assert "tools_through_call" not in result_json(out[2][0])
+    assert "tools_through_call" not in result_json(out[2][0])         # listed by name now: nothing to say
     out = talk(env, [rpc(3, "tools/call", {"name": "instrument_tools", "arguments": {}})], name=None)
     t = result_json(out[3][0])
-    assert t["ok"] and t["tool"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
+    assert t["ok"] and t["instrument"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
     out = talk(env, [rpc(4, "tools/call", {"name": "call", "arguments": {"tool": "run_studies",
                                                                         "arguments": {"studies": {"a": {}}}}})], name=None)
     assert result_json(out[4][0])["request"] == "r1"
@@ -148,3 +149,51 @@ def test_install_into_a_chat_apps_file(env, tmp_path):
     p = subprocess.run([NODE, str(JS), "uninstall", "--name", "dsxt", "--apps", "gemini", "--home", str(home), "--json"],
                        capture_output=True, text=True, env=env, timeout=30)
     assert set(json.loads(cfg.read_text())["mcpServers"]) == {"other"}
+
+
+def test_one_chat_two_instruments(env, sess, sess2):
+    """2026-12-10: paired with the DSX, then the SEM, then back to the DSX in the same chat: the first pairing was
+    gone. Now the entry for any instrument keeps both: tools by name go to the instrument the app listed, call and
+    instrument_tools to the one named."""
+    a1, c1, f1 = parts(sess)
+    a2, c2, f2 = parts(sess2)
+    pair = lambda i, a, c, f: rpc(i, "tools/call", {"name": "pair", "arguments": {"address": a, "code": c,  # noqa: E731
+                                                                                "fingerprint": f}})
+    assert result_json(talk(env, [pair(1, a1, c1, f1)], name=None)[1][0])["ok"]
+    talk(env, [rpc(2, "tools/list")], name=None)                       # the app (re)starts: it lists fake's tools
+    r = result_json(talk(env, [pair(3, a2, c2, f2)], name=None)[3][0])
+    assert r["ok"] and r["tools_through_call"] and "Still paired: fake" in r["note"]
+    assert {x["instrument"] for x in r["paired"]} == {"fake", "other"}
+    # by name: fake (the app listed fake's tools); call: whichever is named, else the one paired last (other)
+    out = talk(env, [rpc(4, "tools/call", {"name": "run_studies", "arguments": {"studies": {}}})], name=None)
+    assert result_json(out[4][0])["request"] == "r1"
+    call = lambda i, args: rpc(i, "tools/call", {"name": "call", "arguments": args})  # noqa: E731
+    out = talk(env, [call(5, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "fake"})], name=None)
+    assert result_json(out[5][0])["request"] == "r1"
+    out = talk(env, [call(6, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "OTHER-1"})], name=None)
+    assert result_json(out[6][0])["request"] == "o1"                   # by its instrument name too
+    out = talk(env, [call(7, {"tool": "run_studies", "arguments": {"studies": {}}})], name=None)
+    assert result_json(out[7][0])["request"] == "o1"                   # none: the one paired last
+    out = talk(env, [call(8, {"tool": "other_format", "instrument": "nope"})], name=None)
+    assert out[8][0]["result"]["isError"] and "paired: fake, other" in result_json(out[8][0])["error"]
+    t = result_json(talk(env, [rpc(9, "tools/call", {"name": "instrument_tools",
+                                                     "arguments": {"instrument": "other"}})], name=None)[9][0])
+    assert t["instrument"] == "other" and {x["name"] for x in t["tools"]} == {"other_format", "run_studies"}
+    # one session ends: only its pairing goes
+    sess2.end("test: the other's session ended")
+    out = talk(env, [call(10, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"})], name=None)
+    assert out[10][0]["result"]["isError"]
+    out = talk(env, [call(11, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "fake"})], name=None)
+    assert result_json(out[11][0])["request"] == "r1"
+
+
+def test_an_old_single_pairing_is_kept(env, sess):
+    """session.json from labt-client before 2026.12.10.2 (one pairing): still paired after the update."""
+    addr, code, fp = parts(sess)
+    assert result_json(talk(env, [rpc(1, "tools/call", {"name": "pair", "arguments": {
+        "address": addr, "code": code, "fingerprint": fp}})], name=None)[1][0])["ok"]
+    p = Path(env["HOME"]) / ".labt-client" / "default" / "session.json"
+    book = json.loads(p.read_text())
+    p.write_text(json.dumps(book["sessions"]["fake"]))                  # the old format: one pairing
+    out = talk(env, [rpc(2, "tools/call", {"name": "run_studies", "arguments": {"studies": {}}})], name=None)
+    assert result_json(out[2][0])["request"] == "r1"

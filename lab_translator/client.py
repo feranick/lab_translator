@@ -60,8 +60,12 @@ the PC answers and shows its fingerprint. The PC's tools are listed before pairi
 then; after pairing, study_format first. A question waiting (study_status awaiting_confirmation): show it word for
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
 never try to get round it.
-When the instrument's tools are not listed under their own names (this chat app read its tools before pairing with
-this instrument), use instrument_tools to see them and call to run them: no restart is needed."""
+This entry keeps a pairing with each instrument paired (pair adds one; pairing again with an instrument replaces only
+its own), so one chat can use several. Tools listed under their own names go to the instrument whose tools this chat
+app listed when it started. For another paired instrument, or when an instrument's tools are not listed by name, use
+instrument_tools (instrument: which one) to see its tools and call (tool, arguments, instrument) to run them: no
+restart and no new pairing is needed. Say which instrument each request is for; with several paired, always give
+call's instrument."""
 
 
 def instructions() -> str:
@@ -87,17 +91,19 @@ CHECK_TOOL = {"name": "check_connection", "description": (
     "fails, or when the person asks to check the connection."),
     "inputSchema": {"type": "object", "properties": {"address": {"type": "string"}}, "required": ["address"]}}
 INSTRUMENT_TOOLS_TOOL = {"name": "instrument_tools", "description": (
-    "The paired instrument's own tools, as its session serves them now (name, description, inputSchema), with the "
-    "instrument they are for. Use it when those tools are not listed under their own names: this chat app read its "
-    "tools before pairing with this instrument (chat apps read a server's tools when they start). name: one tool "
-    "only. Then run them with call."),
-    "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}}
+    "A paired instrument's own tools, as its session serves them now (name, description, inputSchema), and every "
+    "instrument paired. instrument: which one (its tool name, e.g. dsxt, phnt, ls6t; default the one paired last). "
+    "Use it for an instrument whose tools are not listed under their own names (this chat app read its tools when "
+    "it started). name: one tool only. Then run them with call."),
+    "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "instrument": {"type": "string"}}}}
 CALL_TOOL = {"name": "call", "description": (
-    "Runs one of the paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, "
-    "run_studies); arguments, an object as that tool's inputSchema says. The same as calling the tool by its name, "
-    "with the same checks and limits on the instrument's PC. Use the tool by its own name when it is listed."),
+    "Runs one of a paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, "
+    "run_studies); arguments, an object as that tool's inputSchema says; instrument, which paired instrument (e.g. "
+    "dsxt, phnt, ls6t; default the one paired last: give it whenever several are paired). The same as calling the "
+    "tool by its name, with the same checks and limits on that instrument's PC."),
     "inputSchema": {"type": "object", "properties": {"tool": {"type": "string"},
-                                                     "arguments": {"type": "object", "additionalProperties": True}},
+                                                     "arguments": {"type": "object", "additionalProperties": True},
+                                                     "instrument": {"type": "string"}},
                     "required": ["tool"]}}
 LOCAL_TOOLS = (PAIR_TOOL, CHECK_TOOL)
 # 2026-12-10: the PC's tools reached without a restart (instrument_tools, call), when the app listed another's
@@ -162,12 +168,28 @@ def _save(name: str, data) -> None:
 SHIPPED = Path(__file__).with_name("client_tools")
 
 
+def _read_book() -> dict:
+    """The pairings (2026-12-10): {sessions: {tool: {address, token, user, tool, instrument_name}}, current: the one
+    paired last, listed: the one whose tools the chat app listed (its tools by name go there)}. The entry for any
+    instrument keeps one per instrument, so one chat uses several; an instrument's own entry keeps one. Before: one
+    {address, token, ...}, read as it is."""
+    raw = _load("session.json")
+    if isinstance(raw.get("sessions"), dict):
+        return {"sessions": raw["sessions"], "current": raw.get("current"), "listed": raw.get("listed")}
+    k = str(raw["tool"]).lower() if raw.get("tool") else None
+    return {"sessions": {k: raw} if k and (raw.get("address") or raw.get("tool")) else {}, "current": k, "listed": k}
+
+
+def _book_tool(b: dict):
+    return b.get("listed") or b.get("current")
+
+
 def known_tools() -> list:
     """The PC's tools as last listed (kept after each pairing), with the ones shipped for this instrument that the
     last list did not have (ls6t T9.55: an older cached list hid a new tool until the next pairing)."""
     out: list = []
     sources = [data_dir() / "tools.json"]
-    tool = _load("session.json").get("tool") or NAME
+    tool = _book_tool(_read_book()) or NAME
     if tool:
         sources.append(SHIPPED / f"{str(tool).split('-')[0]}.json")
     for p in sources:
@@ -196,17 +218,19 @@ def wrong_instrument(entry: str, inst: dict) -> str:
             f"its setup or one-line installer), or labt's entry for any instrument (labt-client.mcpb, from {RELEASE})")
 
 
-def restart_note(before, now, name=None) -> str | None:
-    """The entry for any instrument (no --name) paired with another instrument than its last (or its first): chat apps
-    read a server's tools when they start (Claude desktop ignores list_changed), so the new instrument's own tools
-    appear after a restart (2026-12-09, at the DSX)."""
+def restart_note(before, now, name=None, others=()) -> str | None:
+    """The entry for any instrument (no --name) paired with another instrument than the one whose tools the app
+    listed: chat apps read a server's tools when they start (Claude desktop ignores list_changed): its tools through
+    instrument_tools and call, no restart (2026-12-10); the other instruments stay paired."""
     if NAME or not now or (before and str(before).lower() == str(now).lower()):
         return None
     return (f"Paired with {name or now} ({now}). This chat app may still show "
-            + (f"the tools of the last instrument ({before})" if before else "only pair and check_connection")
-            + f": use instrument_tools to see {now}'s tools and call to run them (call with tool and arguments); "
-            "no restart is needed. The tools appear under their own names after the chat app's next restart, "
-            "whenever that is; if they are listed already, use them directly.")
+            + (f"the tools of another instrument ({before}): those names go to {before}" if before
+               else "only pair and check_connection")
+            + f": use instrument_tools to see {now}'s tools and call to run them (call with tool, arguments and "
+            f'instrument "{now}"); no restart is needed.'
+            + (f" Still paired: {', '.join(others)}: give call's instrument for each request." if others else "")
+            + " The tools appear under their own names after the chat app's next restart.")
 
 
 class Unreachable(Exception):
@@ -289,7 +313,7 @@ def _text(obj, is_error: bool) -> dict:
 # ---------------------------------------------------------------- the client
 class Client:
     def __init__(self):
-        self.state = _load("session.json")          # {address, token, user, tool, instrument_name}
+        self.book = _read_book()                    # the pairings: one per instrument (_read_book)
         self.pins = _load("pins.json")              # {host:port: fingerprint (64 hex)}
         self._mid = 0
         self._lk = threading.Lock()
@@ -374,51 +398,98 @@ class Client:
                           expect_fp)
 
     # ---- what the chat app sees
-    def paired(self) -> bool:
-        return bool(self.state.get("address") and self.state.get("token"))
+    def sess(self, key) -> dict:
+        return self.book["sessions"].get(key) or {}
+
+    def paired(self, key=...) -> bool:
+        if key is ...:
+            return any(self.paired(k) for k in list(self.book["sessions"]))
+        x = self.sess(key)
+        return bool(x.get("address") and x.get("token"))
+
+    @property
+    def state(self) -> dict:
+        """The instrument paired last."""
+        return self.sess(self.book.get("current"))
+
+    def _save_book(self):
+        _save("session.json", self.book)
+
+    def paired_list(self) -> list:
+        return [{"instrument": k, "name": self.sess(k).get("instrument_name"), "address": self.sess(k).get("address")}
+                for k in list(self.book["sessions"]) if self.paired(k)]
+
+    def resolve(self, which):
+        """(key, error): which pairing, by the instrument's tool name, its name or its PC's address; none: the one
+        paired last."""
+        if which in (None, ""):
+            return self.book.get("current"), None
+        w = str(which).lower()
+        for k in list(self.book["sessions"]):
+            x = self.sess(k)
+            if k == w or str(x.get("instrument_name") or "").lower() == w or str(x.get("address") or "") == w:
+                return k, None
+        have = [x["instrument"] for x in self.paired_list()]
+        return None, f"instrument {which}: not paired" + (f" (paired: {', '.join(have)})" if have else "")
 
     def tools(self) -> list:
-        """pair, check_connection and the PC's tools; unpaired or unreachable: the tools last seen ("pair first")."""
-        if not self.paired():
-            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
+        """pair, check_connection, instrument_tools, call and the tools of the instrument paired last (the app lists
+        them: its tools by name go there); unpaired or unreachable: the tools last seen ("pair first")."""
+        key = self.book.get("current")
+        if self.book.get("listed") != key:
+            with self._lk:
+                self.book["listed"] = key
+                self._save_book()
+        local = list(LOCAL_TOOLS + PROXY_TOOLS)
+        if not self.paired(key):
+            return local + known_tools()
+        x = self.sess(key)
         try:
-            st, body = self._rpc(self.state["address"], "tools/list", {}, self.state["token"])
+            st, body = self._rpc(x["address"], "tools/list", {}, x["token"])
         except (Unreachable, Mismatch):
-            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
+            return local + known_tools()
         if st == 401:
-            self._drop()
-            return list(LOCAL_TOOLS + PROXY_TOOLS) + known_tools()
+            self._drop(key)
+            return local + known_tools()
         remote = [t for t in (body.get("result") or {}).get("tools", []) if t.get("name") not in LOCAL_NAMES]
         if remote:
             try:
                 _save("tools.json", remote)
             except OSError:
                 pass
-        return list(LOCAL_TOOLS + PROXY_TOOLS) + (remote or known_tools())
+        return local + (remote or known_tools())
 
-    def instrument_tools(self, name=None) -> dict:
-        """The PC's tools now, for call (2026-12-10)."""
+    def instrument_tools(self, name=None, which=None) -> dict:
+        """A paired instrument's tools now, for call (2026-12-10)."""
+        key, err = self.resolve(which)
+        if err:
+            return _text({"ok": False, "error": err}, True)
+        if not self.paired(key):
+            return _text({"ok": False, "error": f"{key or 'no instrument'}: not paired: pair first"}, True)
+        x = self.sess(key)
         try:
-            st, body = self._rpc(self.state["address"], "tools/list", {}, self.state["token"])
+            st, body = self._rpc(x["address"], "tools/list", {}, x["token"])
         except (Unreachable, Mismatch) as exc:
             return _text({"ok": False, "error": f"the instrument's PC does not answer ({exc}): pair again with the "
                                                 "line from a new session"}, True)
         if st == 401:
-            self._drop()
-            return _text({"ok": False, "error": "the session ended: pair again"}, True)
+            self._drop(key)
+            return _text({"ok": False, "error": f"the session with {key} ended: pair again"}, True)
         tools = [t for t in (body.get("result") or {}).get("tools", []) if t.get("name") not in LOCAL_NAMES]
         if name:
             tools = [t for t in tools if t.get("name") == name]
             if not tools:
-                return _text({"ok": False, "error": f"{name}: not one of this instrument's tools"}, True)
-        return _text({"ok": True, "instrument": self.state.get("instrument_name"), "tool": self.state.get("tool"),
-                      "tools": tools, "run_with": "call {tool, arguments}"}, False)
+                return _text({"ok": False, "error": f"{name}: not one of {key}'s tools"}, True)
+        return _text({"ok": True, "instrument": key, "instrument_name": x.get("instrument_name"), "tools": tools,
+                      "paired": self.paired_list(), "run_with": f'call {{tool, arguments, instrument: "{key}"}}'},
+                     False)
 
-    def _drop(self):
+    def _drop(self, key):
         with self._lk:
-            keep = {k: self.state.get(k) for k in ("tool", "instrument_name") if self.state.get(k)}
-            self.state = keep
-            _save("session.json", keep)
+            x = self.sess(key)                       # the instrument stays known: its shipped tools are listed
+            if key:
+                self.book["sessions"][key] = {k: x.get(k) for k in ("tool", "instrument_name") if x.get(k)}
+            self._save_book()
 
     def which_instrument(self, address: str, fingerprint: str) -> dict:
         """The session's instrument ({tool, title}), asked before any code is sent (initialize needs none); {} when
@@ -460,14 +531,23 @@ class Client:
         if out.get("ok") and NAME and out.get("tool") and not _same_instrument(NAME, out["tool"]):
             return {"ok": False, "error": wrong_instrument(NAME, {"tool": out["tool"], "title": out.get("instrument_name")})}
         if out.get("ok") and out.get("token"):
-            note = restart_note(self.state.get("tool"), out.get("tool"), out.get("instrument_name"))
+            key = str(out.get("tool") or address).lower()
+            multi = not NAME              # the entry for any instrument keeps every instrument's pairing
+            with self._lk:
+                if not multi:
+                    self.book["sessions"] = {}
+                self.book["sessions"][key] = {"address": address.lower(), "token": out.pop("token"),
+                                              "user": out.get("user"), "tool": out.get("tool"),
+                                              "instrument_name": out.get("instrument_name")}
+                self.book["current"] = key
+                self._save_book()
+            others = [x["instrument"] for x in self.paired_list() if x["instrument"] != key]
+            note = restart_note(self.book.get("listed"), out.get("tool"), out.get("instrument_name"), others)
             if note:
                 out["tools_through_call"], out["note"] = True, note
-            with self._lk:
-                self.state = {"address": address.lower(), "token": out.pop("token"), "user": out.get("user"),
-                              "tool": out.get("tool"), "instrument_name": out.get("instrument_name")}
-                _save("session.json", dict(self.state))
             out["paired_with"] = address
+            if multi:
+                out["paired"] = self.paired_list()
         return out
 
     def call(self, name: str, args: dict) -> dict:
@@ -482,7 +562,7 @@ class Client:
             return _text({"ok": False, "error": "pair first: start the session at the instrument's PC and give me "
                                                 "the line its window shows"}, True)
         if name == "instrument_tools":
-            return self.instrument_tools(args.get("name"))
+            return self.instrument_tools(args.get("name"), args.get("instrument"))
         if name == "call":
             tool, a = args.get("tool"), args.get("arguments") or {}
             if isinstance(a, str):
@@ -495,10 +575,23 @@ class Client:
             if not tool or tool in ("call", "instrument_tools"):
                 return _text({"ok": False, "error": "tool: the name of one of the instrument's tools "
                                                     "(instrument_tools lists them)"}, True)
-            return self.call(tool, a)
-        addr = self.state["address"]
+            key, err = self.resolve(args.get("instrument"))
+            if err:
+                return _text({"ok": False, "error": err}, True)
+            return self.forward(key, tool, a)
+        # a tool by its own name: the instrument whose tools the app listed (its inputs are that one's), if paired
+        listed = self.book.get("listed")
+        return self.forward(listed if self.paired(listed) else self.book.get("current"), name, args)
+
+    def forward(self, key, name: str, args: dict) -> dict:
+        if not self.paired(key):
+            have = [x["instrument"] for x in self.paired_list()]
+            return _text({"ok": False, "error": f"{key or 'the instrument'}: not paired (its session ended): pair "
+                                                "again with the line from a new session"
+                          + (f"; paired now: {', '.join(have)} (call with instrument)" if have else "")}, True)
+        addr, token = self.sess(key)["address"], self.sess(key)["token"]
         try:
-            st, body = self._rpc(addr, "tools/call", {"name": name, "arguments": args}, self.state["token"])
+            st, body = self._rpc(addr, "tools/call", {"name": name, "arguments": args}, token)
         except Unreachable as exc:
             if isinstance(exc.__cause__, socket.gaierror):
                 # the PC's name does not resolve: the network, not the session (ls6t T9.53)
@@ -514,7 +607,7 @@ class Client:
             return _text({"ok": False, "error": str(exc)}, True)
         if st == 401:
             why = _err_text(body)
-            self._drop()
+            self._drop(key)
             return _text({"ok": False, "error": _refusal(addr, st, body)
                           if why.startswith("no session") else (why or "the session ended: pair again")}, True)
         if "error" in body:

@@ -1,7 +1,7 @@
 # labt-client: the user's guide
 
 For anyone who runs a facility instrument from their own chat app: the Raman (ls6t), the SEM (phnt) or the digital
-microscope (dsxt). Version 2026.12.10.1, for labt-client 2026.12.09.27 and later.
+microscope (dsxt). Version 2026.12.10.2, for labt-client 2026.12.10.2 and later.
 
 ## How it works, in one paragraph
 
@@ -68,13 +68,17 @@ labt-client first checks that the PC's certificate matches the fingerprint, and 
 else's computer on the way never gets it. The chat says which instrument it paired with; the window says "Paired
 with a chat". Code expired or used: press **New code** in the window and pair with the new line.
 
-## 4. Another instrument than last time: no restart
+## 4. Another instrument: no restart, no new pairing
 
 Chat apps read the list of an MCP server's tools when they start. After pairing with another instrument than the
 app knew, the **entry for any instrument** reaches that instrument's tools anyway: the chat asks `instrument_tools`
-for them and runs them through `call` (labt-client says so when it pairs, labt-client 2026.12.09.27 and later). It
+for them and runs them through `call` (labt-client says so when it pairs; labt-client 2026.12.09.27 and later). It
 works the same: the same tools, checks and limits. They appear under their own names after the chat app's next
 restart, whenever you restart it anyway; nothing waits for it.
+
+The entry keeps **every instrument you paired** (labt-client 2026.12.10.2 and later): pair with the DSX, then with
+the SEM, and the same chat goes on using both, saying which one each request is for. Pairing again is needed only
+when that instrument's session ends.
 
 An **entry for one instrument** (`labt-client-dsxt.mcpb`) carries its tools from the start.
 
@@ -97,19 +101,19 @@ the PC, in your own folder (`dsxt_runs`, `ls6t_runs`...), and the chat can show 
 
 ## 6. More than one instrument
 
-**One at a time, with the entry for any instrument.** Pairing with a second instrument replaces the first: the chat's
-access to the first ends (its session goes on at its PC, and a request running there runs to its end). The chat
-goes on at once with the second instrument's tools (section 4: through `instrument_tools` and `call` until the app is
-next restarted). The first instrument's certificate stays known: going back to it later only needs a new line from
-its window.
+**Several at once, with the entry for any instrument.** Pair with each instrument in turn: the entry keeps every
+pairing (section 4), and your chats use any of them, the chat saying which instrument each request is for. Pairing
+again with the same instrument replaces only that instrument's pairing. When one session ends, only that instrument
+needs a new line.
 
-**Several at once, with one entry per instrument.** Each entry (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`, or
+**Or one entry per instrument.** Each entry (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`, or
 the instrument's own setup or one-line installer, from that instrument's release page) is a program of its own, with its own pairing, its own tools and its own folder
 (`~/.labt-client/<name>`): the DSX in one chat and the SEM in another, at the same time, with no restart. An entry
 for one instrument refuses to pair with another instrument's session.
 
-**Why not one entry for everything?** A chat app runs an MCP server once for all its chats: one entry has one
-pairing and one list of tools, shared by every chat. Two instruments at once need two entries.
+**Which?** Both work for several instruments at once. One entry per instrument lists each instrument's tools by name
+from the start; the entry for any instrument needs nothing installed per instrument. A chat app runs an MCP server
+once for all its chats, so an entry's pairings are shared by every chat of that app.
 
 ## 7. Ending, leaving, privacy
 

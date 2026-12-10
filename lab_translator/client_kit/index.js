@@ -66,9 +66,12 @@ the PC answers and shows its fingerprint. The PC's tools are listed before pairi
 then; after pairing, study_format first. A question waiting (study_status awaiting_confirmation): show it word for
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
 never try to get round it.`;
-const PROXY_INSTRUCTIONS = `When the instrument's tools are not listed under their own names (this chat app read its
-tools before pairing with this instrument), use instrument_tools to see them and call to run them: no restart is
-needed.`;
+const PROXY_INSTRUCTIONS = `This entry keeps a pairing with each instrument paired (pair adds one; pairing again with
+an instrument replaces only its own), so one chat can use several. Tools listed under their own names go to the
+instrument whose tools this chat app listed when it started. For another paired instrument, or when an instrument's
+tools are not listed by name, use instrument_tools (instrument: which one) to see its tools and call (tool,
+arguments, instrument) to run them: no restart and no new pairing is needed. Say which instrument each request is
+for; with several paired, always give call's instrument.`;
 
 const PAIR_TOOL = {
   name: 'pair', description: (
@@ -91,19 +94,21 @@ const CHECK_TOOL = {
 };
 const INSTRUMENT_TOOLS_TOOL = {
   name: 'instrument_tools', description: (
-    "The paired instrument's own tools, as its session serves them now (name, description, inputSchema), with the " +
-    'instrument they are for. Use it when those tools are not listed under their own names: this chat app read its ' +
-    'tools before pairing with this instrument (chat apps read a server\'s tools when they start). name: one tool ' +
-    'only. Then run them with call.'),
-  inputSchema: { type: 'object', properties: { name: { type: 'string' } } },
+    "A paired instrument's own tools, as its session serves them now (name, description, inputSchema), and every " +
+    'instrument paired. instrument: which one (its tool name, e.g. dsxt, phnt, ls6t; default the one paired last). ' +
+    'Use it for an instrument whose tools are not listed under their own names (this chat app read its tools when ' +
+    'it started). name: one tool only. Then run them with call.'),
+  inputSchema: { type: 'object', properties: { name: { type: 'string' }, instrument: { type: 'string' } } },
 };
 const CALL_TOOL = {
   name: 'call', description: (
-    "Runs one of the paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, " +
-    "run_studies); arguments, an object as that tool's inputSchema says. The same as calling the tool by its name, " +
-    "with the same checks and limits on the instrument's PC. Use the tool by its own name when it is listed."),
+    "Runs one of a paired instrument's tools (instrument_tools lists them): tool, its name (e.g. study_format, " +
+    "run_studies); arguments, an object as that tool's inputSchema says; instrument, which paired instrument (e.g. " +
+    'dsxt, phnt, ls6t; default the one paired last: give it whenever several are paired). The same as calling the ' +
+    "tool by its name, with the same checks and limits on that instrument's PC."),
   inputSchema: {
-    type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } },
+    type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object', additionalProperties: true },
+      instrument: { type: 'string' } },
     required: ['tool'],
   },
 };
@@ -170,10 +175,25 @@ function save(name, data) {
   fs.renameSync(tmp, p);
 }
 
+// -- the pairings (2026-12-10): one per instrument in the entry for any instrument, so one chat uses several at once
+// session.json: {sessions: {tool: {address, token, user, tool, instrument_name}}, current: the one paired last,
+// listed: the one whose tools the chat app listed (its tools by name go there)}; before: one {address, token, ...}
+function readBook() {
+  const raw = load('session.json');
+  if (raw && raw.sessions && typeof raw.sessions === 'object') {
+    return { sessions: raw.sessions, current: raw.current || null, listed: raw.listed || null };
+  }
+  const k = keyOf(raw.tool);
+  return { sessions: k && (raw.address || raw.tool) ? { [k]: raw } : {}, current: k, listed: k };
+}
+
+function keyOf(tool) { return tool ? String(tool).toLowerCase() : null; }
+function bookTool(b) { return b.listed || b.current || null; }
+
 function knownTools() {
   // the PC's tools as last listed, with the ones shipped for this instrument the last list did not have (ls6t T9.55)
   const out = [];
-  const tool = String(load('session.json').tool || INSTANCE || '').split('-')[0];
+  const tool = String(bookTool(readBook()) || INSTANCE || '').split('-')[0];
   const lists = [path.join(dataDir(), 'tools.json')];
   if (tool) lists.push(EMBEDDED_TOOLS ? (EMBEDDED_TOOLS[tool] || []) : path.join(SHIPPED_DIR, `${tool}.json`));
   for (const p of lists) {
@@ -254,13 +274,13 @@ function wrongInstrument(entry, inst) {
 
 // the entry for any instrument (no --name) paired with another instrument than its last (or its first): chat apps read
 // a server's tools when they start (Claude desktop ignores list_changed): the new instrument's tools after a restart
-function restartNote(before, now, name) {
+function restartNote(before, now, name, others = []) {
   if (INSTANCE || !now || (before && String(before).toLowerCase() === String(now).toLowerCase())) return null;
   return `Paired with ${name || now} (${now}). This chat app may still show ` +
-    (before ? `the tools of the last instrument (${before})` : 'only pair and check_connection') +
-    `: use instrument_tools to see ${now}'s tools and call to run them (call with tool and arguments); no restart is ` +
-    'needed. The tools appear under their own names after the chat app\'s next restart, whenever that is; if they ' +
-    'are listed already, use them directly.';
+    (before ? `the tools of another instrument (${before}): those names go to ${before}` : 'only pair and check_connection') +
+    `: use instrument_tools to see ${now}'s tools and call to run them (call with tool, arguments and instrument ` +
+    `"${now}"); no restart is needed.` + (others.length ? ` Still paired: ${others.join(', ')}: give call's instrument ` +
+    'for each request.' : '') + ' The tools appear under their own names after the chat app\'s next restart.';
 }
 
 class Unreachable extends Error {
@@ -323,7 +343,7 @@ function connect(address, timeoutS = TIMEOUT_S) {
 
 class Client {
   constructor() {
-    this.state = load('session.json');   // {address, token, user, tool, instrument_name}
+    this.book = readBook();                // the pairings: one per instrument (readBook)
     this.pins = load('pins.json');       // {address: fingerprint (64 hex)}
     this.mid = 0;
   }
@@ -415,26 +435,55 @@ class Client {
   }
 
   // -- what the chat app sees
-  paired() { return !!(this.state.address && this.state.token); }
+  sess(key) { return this.book.sessions[key] || {}; }
+  paired(key) {
+    if (key === undefined) return Object.keys(this.book.sessions).some((k) => this.paired(k));
+    const x = this.sess(key);
+    return !!(x.address && x.token);
+  }
+  get state() { return this.sess(this.book.current); }   // the instrument paired last
 
-  drop() {
-    const keep = {};                              // the instrument stays known: its shipped tools are listed
-    for (const k of ['tool', 'instrument_name']) if (this.state[k]) keep[k] = this.state[k];
-    this.state = keep;
-    save('session.json', this.state);
+  saveBook() { save('session.json', this.book); }
+
+  drop(key) {
+    const x = this.sess(key);                     // the instrument stays known: its shipped tools are listed
+    const keep = {};
+    for (const k of ['tool', 'instrument_name']) if (x[k]) keep[k] = x[k];
+    if (key) this.book.sessions[key] = keep;
+    this.saveBook();
+  }
+
+  pairedList() {
+    return Object.keys(this.book.sessions).filter((k) => this.paired(k)).map((k) => ({
+      instrument: k, name: this.sess(k).instrument_name, address: this.sess(k).address }));
+  }
+
+  // which pairing: an instrument's tool name, its name or its PC's address; none: the one paired last
+  resolve(which) {
+    if (which === undefined || which === null || which === '') return { key: this.book.current };
+    const w = String(which).toLowerCase();
+    for (const k of Object.keys(this.book.sessions)) {
+      const x = this.sess(k);
+      if (k === w || String(x.instrument_name || '').toLowerCase() === w || String(x.address || '') === w) return { key: k };
+    }
+    const have = this.pairedList().map((x) => x.instrument);
+    return { error: `instrument ${which}: not paired` + (have.length ? ` (paired: ${have.join(', ')})` : '') };
   }
 
   async tools() {
-    // pair + the PC's tools; unpaired or unreachable: the tools last seen (they answer "pair first")
-    if (!this.paired()) return LOCAL_TOOLS.concat(knownTools());
+    // pair + the PC's tools (the instrument paired last: the app lists them, and its tools by name go there);
+    // unpaired or unreachable: the tools last seen (they answer "pair first")
+    const key = this.book.current;
+    if (this.book.listed !== key) { this.book.listed = key; this.saveBook(); }
+    if (!this.paired(key)) return LOCAL_TOOLS.concat(knownTools());
     let st; let body;
     try {
-      [st, body] = await this.rpc(this.state.address, 'tools/list', {}, this.state.token);
+      [st, body] = await this.rpc(this.sess(key).address, 'tools/list', {}, this.sess(key).token);
     } catch (e) {
       return LOCAL_TOOLS.concat(knownTools());
     }
     if (st === 401) {
-      this.drop();
+      this.drop(key);
       return LOCAL_TOOLS.concat(knownTools());
     }
     const remote = (((body || {}).result || {}).tools || []).filter((t) => t && !LOCAL_NAMES.has(t.name));
@@ -444,11 +493,15 @@ class Client {
     return LOCAL_TOOLS.concat(remote.length ? remote : knownTools());
   }
 
-  async instrumentTools(name) {
-    // the PC's tools now, for call (2026-12-10)
+  async instrumentTools(name, which) {
+    // a paired instrument's tools now, for call (2026-12-10)
+    const r = this.resolve(which);
+    if (r.error) return text({ ok: false, error: r.error }, true);
+    const x = this.sess(r.key);
+    if (!this.paired(r.key)) return text({ ok: false, error: `${r.key || 'no instrument'}: not paired: pair first` }, true);
     let st; let body;
     try {
-      [st, body] = await this.rpc(this.state.address, 'tools/list', {}, this.state.token);
+      [st, body] = await this.rpc(x.address, 'tools/list', {}, x.token);
     } catch (e) {
       if (e instanceof Unreachable || e instanceof Mismatch) {
         return text({ ok: false, error: `the instrument's PC does not answer (${e.message}): pair again with the line ` +
@@ -457,16 +510,16 @@ class Client {
       throw e;
     }
     if (st === 401) {
-      this.drop();
-      return text({ ok: false, error: 'the session ended: pair again' }, true);
+      this.drop(r.key);
+      return text({ ok: false, error: `the session with ${r.key} ended: pair again` }, true);
     }
     let tools = (((body || {}).result || {}).tools || []).filter((t) => t && !LOCAL_NAMES.has(t.name));
     if (name) {
       tools = tools.filter((t) => t.name === name);
-      if (!tools.length) return text({ ok: false, error: `${name}: not one of this instrument's tools` }, true);
+      if (!tools.length) return text({ ok: false, error: `${name}: not one of ${r.key}'s tools` }, true);
     }
-    return text({ ok: true, instrument: this.state.instrument_name, tool: this.state.tool, tools,
-      run_with: 'call {tool, arguments}' }, false);
+    return text({ ok: true, instrument: r.key, instrument_name: x.instrument_name, tools,
+      paired: this.pairedList(), run_with: `call {tool, arguments, instrument: "${r.key}"}` }, false);
   }
 
   async whichInstrument(address, fingerprint) {
@@ -520,13 +573,21 @@ class Client {
       return { ok: false, error: wrongInstrument(INSTANCE, { tool: out.tool, title: out.instrument_name }) };
     }
     if (out && out.ok && out.token) {
-      const note = restartNote(this.state.tool, out.tool, out.instrument_name);
-      if (note) { out.tools_through_call = true; out.note = note; }
-      this.state = { address: String(address).toLowerCase(), token: out.token, user: out.user, tool: out.tool,
+      const key = keyOf(out.tool) || String(address).toLowerCase();
+      const entry = { address: String(address).toLowerCase(), token: out.token, user: out.user, tool: out.tool,
         instrument_name: out.instrument_name };
+      // the entry for any instrument keeps every instrument's pairing; an instrument's own entry has one
+      const multi = PROXY && !INSTANCE;
+      if (!multi) this.book.sessions = {};
+      this.book.sessions[key] = entry;
+      this.book.current = key;
+      const others = this.pairedList().map((x) => x.instrument).filter((k) => k !== key);
+      const note = restartNote(this.book.listed, out.tool, out.instrument_name, others);
+      if (note) { out.tools_through_call = true; out.note = note; }
+      this.saveBook();
       delete out.token;
-      save('session.json', this.state);
       out.paired_with = address;
+      if (multi) out.paired = this.pairedList();
     }
     return out;
   }
@@ -545,7 +606,7 @@ class Client {
       return text({ ok: false, error: "pair first: start its session at the instrument's PC and give me the line it shows" },
         true);
     }
-    if (PROXY && name === 'instrument_tools') return this.instrumentTools(args.name);
+    if (PROXY && name === 'instrument_tools') return this.instrumentTools(args.name, args.instrument);
     if (PROXY && name === 'call') {
       let a = args.arguments === undefined || args.arguments === null ? {} : args.arguments;
       if (typeof a === 'string') {
@@ -560,12 +621,25 @@ class Client {
         return text({ ok: false, error: "tool: the name of one of the instrument's tools (instrument_tools lists them)" },
           true);
       }
-      return this.call(String(args.tool), a);
+      const r = this.resolve(args.instrument);
+      if (r.error) return text({ ok: false, error: r.error }, true);
+      return this.forward(r.key, String(args.tool), a);
+    }
+    // a tool by its own name: the instrument whose tools the app listed (its inputs are that one's), if still paired
+    const key = this.paired(this.book.listed) ? this.book.listed : this.book.current;
+    return this.forward(key, name, args);
+  }
+
+  async forward(key, name, args) {
+    if (!this.paired(key)) {
+      return text({ ok: false, error: `${key || 'the instrument'}: not paired (its session ended): pair again with the ` +
+        'line from a new session' + (this.pairedList().length ? `; paired now: ${this.pairedList().map((x) =>
+          x.instrument).join(', ')} (call with instrument)` : '') }, true);
     }
     let st; let body;
-    const addr = this.state.address;
+    const addr = this.sess(key).address;
     try {
-      [st, body] = await this.rpc(addr, 'tools/call', { name, arguments: args }, this.state.token);
+      [st, body] = await this.rpc(addr, 'tools/call', { name, arguments: args }, this.sess(key).token);
     } catch (e) {
       if (e instanceof Mismatch) return text({ ok: false, error: e.message }, true);
       if (!(e instanceof Unreachable)) throw e;
@@ -581,7 +655,7 @@ class Client {
     }
     if (st === 401) {
       const w = errText(body);
-      this.drop();
+      this.drop(key);
       return text({ ok: false, error: w.startsWith('no session') ? refusal(addr, st, body)
         : (w || 'the session ended: pair again') }, true);
     }

@@ -61,3 +61,37 @@ def sess(fac, inst, monkeypatch):
     if not s.ended:
         s.end("test over")
     s.close(wait=False)
+
+
+@pytest.fixture()
+def sess2(tmp_path, monkeypatch):
+    """A second instrument's session (tool "other", its own facility folder), beside sess: one chat, two instruments."""
+    home, facdir = tmp_path / "home2", tmp_path / "facility2"
+    home.mkdir()
+    state = {"profile": json.loads(json.dumps(PROFILE)), "facility": facdir}
+    i = Instrument(tool="other", title="the Other", prefix="OTHER", port=0,
+                   home=lambda: home, facility_dir=lambda: state["facility"], profile=lambda: state["profile"],
+                   limits=[Limit("series_count_max", "most images in a series", "", "series_count_max", integer=True)],
+                   kinds=("image",), default_kinds=("image",))
+    i.state = state
+    f = F.Facility(i)
+    (home / "profile.json").write_text("{}")
+    f.init()
+
+    def other_format() -> dict:
+        """The other's format."""
+        return {"kinds": ["spectrum"]}
+
+    def run_studies(studies: dict) -> dict:
+        """Runs on the other."""
+        return {"ok": True, "request": "o1"}
+
+    i.tools = sessions.FunctionTools({"other_format": other_format, "run_studies": run_studies})
+    i.instrument_name = lambda: "OTHER-1"
+    monkeypatch.setattr(sessions, "END_ANSWER_S", 0.1)
+    s = sessions.Session(f, network_host="127.0.0.1")
+    s.serve_in_background()
+    yield s
+    if not s.ended:
+        s.end("test over")
+    s.close(wait=False)

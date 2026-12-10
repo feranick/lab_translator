@@ -64,12 +64,13 @@ def test_the_entry_for_any_instrument_needs_no_restart(home, sess, monkeypatch):
     addr, code, fp = parts(sess)
     out = C.Client().pair(addr, code, fp)
     assert out["ok"] and out["tools_through_call"] and "no restart is needed" in out["note"]
-    out = C.Client().pair(addr, sess.new_code(), fp)                 # the same instrument again: nothing to say
+    C.Client().tools()                                                # the app lists the tools again (a restart)
+    out = C.Client().pair(addr, sess.new_code(), fp)                 # listed by name now: nothing to say
     assert out["ok"] and "tools_through_call" not in out
     cl = C.Client()
-    cl.state["tool"] = "phnt"                                         # last paired with the Phenom
+    cl.book["listed"] = "phnt"                                        # the app listed the Phenom's tools
     out = cl.pair(addr, sess.new_code(), fp)
-    assert out["tools_through_call"] and "the tools of the last instrument (phnt)" in out["note"]
+    assert out["tools_through_call"] and "the tools of another instrument (phnt)" in out["note"]
     monkeypatch.setattr(C, "NAME", "fake")                            # an instrument's own entry: never
     assert "tools_through_call" not in C.Client().pair(addr, sess.new_code(), fp)
 
@@ -85,7 +86,7 @@ def test_the_instruments_tools_through_call(home, sess, monkeypatch):
     addr, code, fp = parts(sess)
     assert cl.pair(addr, code, fp)["ok"]
     t = body(cl.call("instrument_tools", {}))
-    assert t["ok"] and t["tool"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
+    assert t["ok"] and t["instrument"] == "fake" and {"study_format", "run_studies"} <= {x["name"] for x in t["tools"]}
     assert not {"pair", "call", "instrument_tools"} & {x["name"] for x in t["tools"]}
     one = body(cl.call("instrument_tools", {"name": "run_studies"}))
     assert [x["name"] for x in one["tools"]] == ["run_studies"] and "inputSchema" in one["tools"][0]
@@ -182,3 +183,36 @@ def test_stdio(home, sess):
 
 def test_main_usage():
     assert C.main(["--name", "bad name"]) == 2 and C.main(["what"]) == 2
+
+
+def test_one_chat_two_instruments(home, sess, sess2, monkeypatch):
+    """2026-12-10: the DSX, then the SEM, then the DSX again in one chat: the first pairing had gone. The entry for any
+    instrument keeps both now."""
+    monkeypatch.setattr(C, "NAME", None)
+    body = lambda r: json.loads(r["content"][0]["text"])  # noqa: E731
+    cl = C.Client()
+    assert cl.pair(*parts(sess))["ok"]
+    cl.tools()                                                         # the app lists fake's tools
+    out = cl.pair(*parts(sess2))
+    assert out["ok"] and out["tools_through_call"] and "Still paired: fake" in out["note"]
+    assert {x["instrument"] for x in out["paired"]} == {"fake", "other"}
+    assert body(cl.call("run_studies", {"studies": {}}))["request"] == "r1"          # by name: the listed one
+    assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"}))["request"] == "o1"
+    assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "FAKE-1"}))["request"] == "r1"
+    assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}}))["request"] == "o1"   # the last paired
+    assert "paired: fake, other" in body(cl.call("call", {"tool": "x", "instrument": "nope"}))["error"]
+    t = body(cl.call("instrument_tools", {"instrument": "other"}))
+    assert {x["name"] for x in t["tools"]} == {"other_format", "run_studies"}
+    assert C.Client().paired("fake") and C.Client().paired("other")                 # kept across a restart
+    sess2.end("test: the other's session ended")
+    assert cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"})["isError"]
+    assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "fake"}))["request"] == "r1"
+    assert C.Client().paired("fake") and not C.Client().paired("other")
+
+
+def test_an_instruments_own_entry_keeps_one_pairing(home, sess, sess2, monkeypatch):
+    monkeypatch.setattr(C, "NAME", "fake")
+    cl = C.Client()
+    assert cl.pair(*parts(sess))["ok"]
+    out = cl.pair(parts(sess)[0], sess.new_code(), parts(sess)[2])
+    assert out["ok"] and "paired" not in out and list(cl.book["sessions"]) == ["fake"]
