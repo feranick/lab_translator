@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.10.6, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
+Version 2026.12.10.7, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
 section 11) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
@@ -903,11 +903,123 @@ labt's translator template (next) is built on them.
 |---|---|---|
 | ls6t | `api._spawn`; `winsetup`'s PATH, `Log`, `check`; `runner_core`'s lock (`_acquire_lock`, `_release_lock`, `lock_alive`, `holder_alive`, the queue); `cancel`, `runner.json`; `waiting.json` and the panel's answer | `spawn_detached`; `winsetup`; `InstrumentLock(..., wait_s, while_waiting)`; `requests`; `goahead` |
 | phnt | `api._spawn`; `winsetup`'s helpers; `runner_lock` (`take_lock`, `release_lock`, `lock_holder`: its holder record's pid trusted after taking the operating-system lock, the reused-pid gap of 10 Dec), `write_stop`; `answer.json` and the numbered question | the same |
-| dsxt | `runner.spawn`; `winsetup`'s helpers; `lock.py`; `requests.py`; `goahead.py`'s protocol (its question's words stay) | the same (dsxt's own copies were the starting point) |
+| dsxt | `runner.spawn`; `winsetup`'s helpers; `lock.py`; `requests.py`; `goahead.py`'s protocol (its question's words stay) | **done** in dsxt 2026.12.10.3-.5 (section 11.3), tested at the DSX on 2026-12-10 |
 
 Adopt one part at a time, each with the translator's tests passing, and keep the record names a translator's tools
 already show (`state.json`, `result.json`) or say in the CHANGELOG what changed. A request folder made by the old code
 still reads: keep reading the old names until no such request remains.
+
+### 11.3 How dsxt adopted them (the reference, 2026-12-10)
+
+dsxt 2026.12.10.3 took all five parts in one release (254 lines fewer), .4 and .5 fixed what the first run showed.
+The way that worked: **keep the translator's own module names as thin layers over labt's**, so no caller changes,
+then let the translator's whole test suite say what changed in meaning. Step by step:
+
+1. **Pin labt 2026.12.10.6 or later** (pyproject, the installer's pin, the release workflow's `client.yml@<tag>`:
+   all three the same tag). `filelock` comes with labt; the installer bundles it like any dependency.
+2. **The runner's start**: the translator's own spawn function keeps its name and becomes one call:
+
+   ```python
+   def spawn(folder: Path) -> str:
+       from lab_translator import procs
+       return procs.spawn_detached([sys.executable, "-m", "<pkg>.cli", "run-request", str(folder)], folder,
+                                   pythonpath=Path(__file__).resolve().parents[1])
+   ```
+
+   (and `import subprocess` goes if nothing else uses it).
+3. **The lock**: the translator's lock module keeps its functions (dsxt's `path`, `holder`, `alive`, `acquire`,
+   `release`, `pid_alive`) over one `InstrumentLock(path())`:
+
+   ```python
+   def _lock(): return InstrumentLock(path())
+   def holder() -> dict: return _lock().holder() or {}           # only a holder now
+   def alive(h) -> bool: return bool(h and h.get("request"))       # kept for its callers
+   def acquire(request):                                           # (True, record) or (False, holder)
+       busy = _lock().take(request)
+       return (True, _lock().record()) if busy is None else (False, busy)
+   def release(request): return _lock().release(request)
+   ```
+
+   Keep the record's file name and place (dsxt: `lock.json` in the home folder, in `live\` on a facility PC); the
+   operating-system lock is `<name>.lock` beside it. **Add it to the facility's live files** (`live_names`) and to
+   `init_skip`: dsxt lists `lock.json`, `lock.json.lock` and the sim's two. A lock waiting for its turn (ls6t) is
+   `take(request, wait_s=..., while_waiting=...)` (section 11.4).
+4. **The request folder**: the translator's requests module keeps its names, over one `RequestStore` and labt's
+   per-folder functions (re-exported as they are):
+
+   ```python
+   from lab_translator.requests import (FINISHED, cancel, cancelled, request, result, set_state, state, studies,
+                                        write_result, heartbeat, runner_alive)
+   STORE = RequestStore(config.out_dir, tool="<tool>", version=__version__)
+   def find(r): return STORE.find(r)
+   def create(studies, order, by, policy=None, access="single", session=None):
+       return STORE.create(studies, order, by, policy=policy, access=access, session=session,
+                           extra={"mode": config.mode()})
+   def recent(n=10): return STORE.recent(n)
+   ```
+
+   New folders are `run_<YYYYmmdd_HHMMSS_mmm>_<hex>` (to the millisecond); older ones are still found by id, by
+   folder name and by path. Where the translator's records have other names (phnt's `results.json`, ls6t's `cancel`
+   file), read the old names too until no such request remains.
+5. **The go-ahead**: the translator keeps what is asked and when (dsxt's `moves_z`, `needed`, `question_text`,
+   `what_moves`) and its names for where an answer came from; the protocol is labt's:
+
+   ```python
+   from lab_translator import goahead as _G
+   WHERE = {"window": "the window at the PC", "cli": "<tool> confirm", "chat": "the chat (confirm)"}
+   def pending(f): return _G.pending(f)
+   def answer(f, question_id, said, where): return _G.answer(f, question_id, said, WHERE.get(where, where))
+   def ask(f, text, wait_s, show_window=None, poll=0.2):
+       a = _G.ask(f, text, wait_s, show=show_window, poll_s=poll)
+       a["window"] = a.pop("shown", None) or {"shown": False}       # the translator's result keeps its key
+       return a
+   ```
+
+   The chat's `confirm` keeps its two rules (the instrument's setting; on a facility PC, the request's own account):
+   dsxt kept its own words for them; `goahead.chat_refusal` gives the same decision for a translator without them.
+6. **The setup**: the translator's `winsetup` imports `Log`, `add_to_path`, `remove_from_path`, `check_imports`
+   (and `path_add`, `path_remove` for its tests) from labt and deletes its copies; its own steps stay. **Keep every
+   line the installer's test looks for in install.log**: dsxt's CI looks for "the MCP server loads", labt's
+   `check_imports(..., also=[...])` logs "<module> loads" instead, and dsxt 2026.12.10.3's Windows job failed on it
+   though the server loaded. dsxt's `check` now calls `check_imports` for the packages, then imports its MCP server
+   and logs its own line; a test checks that line.
+7. **The tests**: the whole suite, then read every failure as a change of meaning before changing the test. dsxt
+   had one: a lock record with this process's pid and a plausible start time used to count as a holder; with labt's
+   lock only a process holding the operating-system lock is one, so the test now says that such a record is no
+   holder.
+8. **At the instrument** (the parts are new code there, and Windows' own locking cannot be tested elsewhere), each
+   through a paired facility session and once through the admin's own entry (single mode: the translator's own
+   window and its home folder's lock):
+   - a request whose go-ahead a person answers Yes at the PC: answered there, never from the chat, the request
+     finished, `jobs` then shows no holder;
+   - a request stopped with STOP at the PC: `stopped`, where from, the partial results counted, no holder after;
+   - a facility session with one measurement, then the facility tests (dsxt: L1-L4).
+   dsxt passed the three through a session on 2026-12-10. The same run found an older bug of dsxt's own (a field of
+   its image files read from its first record, a stale 0: fixed in .5): a first run at the instrument after such a
+   change is worth reading closely.
+
+### 11.4 Notes for ls6t and phnt
+
+**ls6t.**
+- Its queue: `_acquire_lock`'s loop becomes `take(folder, wait_s=<the request's time limit>, poll_s=2,
+  while_waiting=queued)`, with `queued(holder)` writing the queued state ("the instrument is busy with ...") and
+  raising its `Stop` when the request is cancelled or ended for an update, as the loop did.
+- Its direct actions (`instrument set`, `shutter_verify`, `laser_on`) took the lock with an `action` instead of a
+  request: `take("action:<name>", extra={"action": "<name>"})` and `release` after; the operating-system lock makes
+  `ACTION_LOCK_MAX_S` and judging an action by its age unnecessary.
+- Its `holder_alive` (the runner's heartbeat in `runner.json`) is `requests.runner_alive(folder)`: the same file name,
+  now with the pid's start time.
+- Its records: `cancel` (a file) and `waiting.json` become `cancel.json` and `question.json`/`answer.json`; read the
+  old names while older requests remain.
+
+**phnt.**
+- Its `runner_lock.take_lock`, `release_lock` and `lock_holder` are `InstrumentLock` (phnt's own design: an
+  operating-system lock and a record). Adopting it also closes phnt's reused-pid gap: `lock_holder` trusted the
+  record's pid after taking the operating-system lock; labt's never does.
+- Its `write_stop` (a `stop` file for any request, read by the watchdog every 0.5 s) can stay as the instrument's
+  immediate stop, with `requests.cancel(folder, by)` as the request's record of it.
+- Its numbered question and `answer.json` are labt's `goahead` with the question's id (the same protocol).
+- `results.json` and `partial_results.json` are phnt's own: keep them, or write them through `write_result` per study.
 
 ---
 

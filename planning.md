@@ -243,7 +243,9 @@ DSX-BSW's UI), the study kinds with their checks and analysis, the go-ahead's qu
 instrument at once, the profile and the simulator.
 
 **Done (labt 2026.12.10.6).** `procs.spawn_detached`, `winsetup`, `lock`, `requests`, `goahead` are in labt (white
-paper section 11). Next: dsxt adopts them (the reference, proved at the DSX), then the template is built on them.
+paper section 11). dsxt adopted them (2026.12.10.3-.5) and passed at the DSX through a facility session (2026-12-10:
+the go-ahead in the session window, STOP, an image); single mode and L1-L4 to finish. The white paper's 11.3-11.4
+say how, for ls6t and phnt (labt 2026.12.10.7). Next: the template, built on them.
 
 **How it is made.** Copier (`copier copy gh:feranick/lab_translator --vcs-ref <tag> --subdirectory template <folder>`:
 tool name, title, package, port, repository), whose update path brings later template changes into a project;
