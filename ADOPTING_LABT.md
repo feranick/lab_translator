@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.6, for labt 2026.12.09.20 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.7, for labt 2026.12.09.20 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -170,7 +170,7 @@ display.
 
 | Module | A translator calls |
 |---|---|
-| `netpanel` | `make_server(...)` is called by `Session`. The browser panel's own interface: `page()`, `view(query)` (the GET /view query string as a dict, e.g. `{"have": key}`; a `view()` without the argument still works), `stop(request)`, `answer(request, yes)` (labt .19) |
+| `netpanel` | `make_server(...)` is called by `Session`. The browser panel's own interface: `page()`, `view(query)` (the GET /view query string as a dict, e.g. `{"have": key}`; a `view()` without the argument still works), `stop(request, body)`, `answer(request, yes, body)` (labt .24: body is the page's POST, or the window's shown request, so a click answers only the question it was for; a dict returned is the page's answer; the old two-argument forms still work) |
 | `sessions.panel_link(fac)`, `Session.panel_link()` | the browser panel's one-time link for the session running on the PC, from **any** of its processes: the session's server keeps the panel's codes in `live\panel_codes.json` (hashes only), so the MCP server over SSH can make a link it accepts (labt .19; phnt found it) |
 | `adminpanel` | `main(fac, ssh=None, port=0, open_browser=True, remote=None)` (`<tool> admin [--ssh]`), `feed(Local(fac))` (`<tool> admin-feed`) |
 | `tls` | `ensure_cert(folder, tool)` (as `make_cert` for `init`), `adopt_self_made(folder, tool)` (phnt's `cert.pem`), `firewall_command(rule, port)`, `firewall_rule_present(port, rules)`, `names()`, `short_fingerprint` |
@@ -332,11 +332,17 @@ written twice, once for the MCP server and once for the session. labt serves the
 4. Delete `sessions.py` (or leave a few lines that re-export `active`); replace `sessions.ACTIVE` /
    `facility.SESSION` with `sessions.active()`.
 5. **The client's tool list** lives in labt: `lab_translator/client_tools/<tool>.json`, the tools labt-client shows
-   before the first pairing. After the audit, make it from the MCP server and send it to labt's chat:
+   before the first pairing. It must be what the session lists after pairing, so make it from `INSTRUMENT.tools`
+   (the session's own tools) and send it to labt's chat, again whenever a description changes:
 
    ```
-   python -c "import json; from lab_translator.sessions import MCPTools; from <pkg> import mcp_server; print(json.dumps(MCPTools(mcp_server.server, names=mcp_server.USER_TOOLS).list(), indent=1))" > <tool>.json
+   python -c "import json; from <pkg>.<facility module> import INSTRUMENT; print(json.dumps(INSTRUMENT.tools.list(), indent=1))" > <tool>.json
    ```
+
+   Where `INSTRUMENT.tools` is labt's `MCPTools` as is, that is the MCP server's user tools. A translator may wrap
+   it to tell a facility user's chat what differs in a session (ls6t: the waits as a session caps them, "In a
+   facility session only action 'status' answers", "this account's requests only"), so a chat does not learn a
+   refusal by trying; then the wrapper's list is the one to send.
 
 6. **A tool's time in a session.** labt-client gives up on a call after 70 s, and `/mcp` answers with JSON only:
    progress notices a tool sends (`ctx.report_progress`) do not reach the chat, and labt does not interrupt a tool.
@@ -356,9 +362,14 @@ HTTPS on 127.0.0.1, `initialize`, `tools/list` (pair first, then the user tools)
 1. `Panel.view()`: the translator's instrument rows (what its old window's instrument box showed: ls6t's laser,
    shutter, LabSpec; phnt's mode, door, vacuum, kV, the holder), warnings, and the request (`line`, its pending
    question, `can_answer`, `can_stop`).
-2. `Panel.stop(request)`: the translator's STOP (`api.cancel(request, by="the session window at the PC")`).
-3. `Panel.answer(request, yes)`: the operator's answer (`api.confirm(..., by="the session window at the PC")` or the
-   go-ahead function directly).
+2. `Panel.stop(request, body=None)`: the translator's STOP (`api.cancel(request, by="the session window at the PC")`).
+3. `Panel.answer(request, yes, body=None)`: the operator's answer (`api.confirm(..., by="the session window at the
+   PC")` or the go-ahead function directly). **Answer only the question the click was for**: the window and the page
+   poll about once a second, so a click can arrive just after the question changed. Put the question's identity in
+   `view()["request"]` (ls6t's `seq`, a question id): the window passes the request dict it was showing as `body`
+   (with `yes`), and the browser page sends it in its POST (step 6). Refuse a click whose id is not the one still
+   waiting, and return `{"ok": False, "error": "..."}`: the window and the page show the error instead of
+   "answered". Give `body` a default (labt before .24 calls `answer(request, yes)`); return nothing for "ok".
 4. `cli.py`: `session` → `sessionui.main(lambda: sessions.Session(FAC, port=a.port, network_host=a.network_host),
    Panel())`; `session --no-window` → `sessions.run_console(FAC, a.port, a.network_host, Panel())`. Keep the options.
 5. Anything the process must do before Tk starts (ls6t: `status_ui._tcl_env()` for the installer's Python, and its
@@ -386,7 +397,9 @@ during a request and after End session.
 ### Step 6. The network: `/mcp`, the browser panel, `http_util`
 
 1. labt's `netpanel` serves `/mcp` (started by `Session`) and, if given a browser `panel` (`page()`,
-   `view(query)`, `stop()`, `answer()`), the panel for other computers through a one-time link. `panel_access` (the
+   `view(query)`, `stop(request, body)`, `answer(request, yes, body)`), the panel for other computers through a
+   one-time link. Its POST /answer and /stop pass the page's JSON as `body`, so the page sends the question's id
+   (ls6t: `{"request", "yes", "seq"}`) and the panel's returned dict is the page's answer (show its `error`). `panel_access` (the
    MCP tool) becomes `sessions.panel_link(FAC)`. `view` gets the page's query string (`?have=<key>`: phnt's page
    tells the server which picture it already has, so the latest PNG is not sent again each second).
 2. A translator's other servers (ls6t's `webpanel.py`, phnt's `webpanel.py`: the operator panel on 127.0.0.1 or
@@ -695,7 +708,7 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 - `pyproject.toml` pins labt; the installer and CI build it from its tag; `<tool> status` shows labt's version.
 - The whole suite passes, including the translator's facility tests (step 12) and a session over HTTPS serving the
   MCP server's tools.
-- `client_tools/<tool>.json` in labt matches the MCP server's user tools (sent to labt's chat).
+- `client_tools/<tool>.json` in labt matches what the session lists (`INSTRUMENT.tools.list()`, sent to labt's chat).
 - At the instrument: step 13 passed, the certificate's fingerprint unchanged, `admin init` run again.
 - The CHANGELOG names the labt version and what moved; the guides point facility users at labt-client.
 

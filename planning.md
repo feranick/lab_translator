@@ -151,6 +151,8 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | ls6t | `is_live` said False for labt's own live names (the lock, the panel, the session's record) though `migrate_live` moves them; `Limit.lowers` reaches only `profile["limits"]` (documented) | v6 (labt .20, code) |
 | phnt, ls6t | `panel_link` without a facility folder raised a TypeError; `request_usage` with `created` as a number and `studies` as a list (`kinds=`) | labt .21, code |
 | phnt | `client_tools/phnt.json` from its MCP server; descriptions differing between Python 3.12 and 3.13 (cleaned in `MCPTools.list`) | labt .22, code |
+| ls6t | `client_tools/ls6t.json` from its session's own list (its `MCPTools` wrapper: session waits, facility notes); the white paper's step 4.5 makes the file from `INSTRUMENT.tools.list()` | labt .24, data and paper |
+| ls6t | The browser panel's `/answer` and `/stop` ignored the page's body and always said ok: a click could not say which question it was for, and a refused click looked done. Both now pass the body to the panel and return its dict; the session window passes the request it showed. White paper step 5.3 and 6.1 | labt .24, code |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 

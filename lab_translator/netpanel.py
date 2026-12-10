@@ -6,9 +6,13 @@ other computers opened with a one-time link (the merge of ls6t's and phnt's netp
   * The Host must name this PC (its names and addresses: no DNS rebinding), else 403.
   * POST /mcp goes to the session (`mcp.handle_mcp(headers, raw) -> (status, headers, body)`); with no session, a
     JSON-RPC error that says so (the panel alone answered).
-  * The panel (optional, `panel`: page(), view(query), stop(request), answer(request, yes); view's query is the
-    GET /view query string as a dict, e.g. {"have": key} so the panel need not send a picture again (phnt); a
-    view() without the argument is called without it): GET /?code=XXXXXXXX with a
+  * The panel (optional, `panel`: page(), view(query), stop(request, body), answer(request, yes, body); view's query
+    is the GET /view query string as a dict, e.g. {"have": key} so the panel need not send a picture again (phnt);
+    body is the POST's JSON as the page sent it, e.g. {"request", "yes", "seq"} so the panel answers only the
+    question the click was for (ls6t); a panel method without the last argument is called without it (the session
+    window calls stop(request) and answer(request, yes), so give body a default). What stop/answer return, when a
+    dict, is the page's answer ({"ok": False, "error": ...} to say why nothing happened); otherwise {"ok": True}.
+    GET /?code=XXXXXXXX with a
     valid one-time code sets a session cookie (Secure, HttpOnly, SameSite=Lax: Strict is dropped on the redirect
     after a link opened from the chat app; 12 h or until the server restarts) and redirects to / so the code leaves
     the address bar; a wrong code waits 1 s and gets a plain page; without the cookie nothing about the instrument is
@@ -111,13 +115,19 @@ class NetHandler(web.Handler):
         body = self.read_json(10000)
         if body is None:
             return
-        if path == "/stop":
-            self.srv.panel.stop(body.get("request"))
-        elif path == "/answer" and body.get("request"):
-            self.srv.panel.answer(body["request"], bool(body.get("yes")))
-        else:
-            return self.send_body(400, b"POST /stop or /answer", "text/plain")
-        self.send_json(200, {"ok": True})
+        p = self.srv.panel
+        try:
+            if path == "/stop":
+                args = (body.get("request"),)
+                rv = p.stop(*args, body) if _takes(p.stop, 2) else p.stop(*args)
+            elif path == "/answer" and body.get("request"):
+                args = (body["request"], bool(body.get("yes")))
+                rv = p.answer(*args, body) if _takes(p.answer, 3) else p.answer(*args)
+            else:
+                return self.send_body(400, b"POST /stop or /answer", "text/plain")
+        except Exception as e:  # noqa: BLE001 - the page says what failed, never a stack trace
+            rv = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        self.send_json(200, rv if isinstance(rv, dict) else {"ok": True})
 
     def _mcp(self):
         raw = self.read_body(MCP_BODY)
@@ -136,11 +146,19 @@ class NetHandler(web.Handler):
         self.send_body(code, body, ctype, extra)
 
 
-def _takes_query(fn) -> bool:
+def _takes(fn, n: int) -> bool:
+    """Whether fn can be called with n positional arguments (a panel written before the argument was added cannot)."""
     try:
-        return len(inspect.signature(fn).parameters) >= 1
+        ps = inspect.signature(fn).parameters.values()
     except (TypeError, ValueError):
         return False
+    if any(q.kind == q.VAR_POSITIONAL for q in ps):
+        return True
+    return sum(q.kind in (q.POSITIONAL_ONLY, q.POSITIONAL_OR_KEYWORD) for q in ps) >= n
+
+
+def _takes_query(fn) -> bool:
+    return _takes(fn, 1)
 
 
 class Server(ThreadingHTTPServer):

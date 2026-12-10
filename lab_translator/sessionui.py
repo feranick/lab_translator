@@ -12,14 +12,17 @@ and its STOP); and the reminder to lock the screen, not to log off.
 
 What the window shows comes from `texts(session, view, now)`, a plain function tested without a display. The
 translator gives a `panel`: view() -> {"rows": [[label, text], ...], "warnings": [...], "request": {"request",
-"line", "question", "can_answer", "can_stop"}}, stop(request), answer(request, yes), close().
+"line", "question", "can_answer", "can_stop", ...}}, stop(request, body), answer(request, yes, body), close().
+body is the view's "request" dict the window was showing when the button was pressed (with "yes" for an answer),
+so any key the panel put there (ls6t's question "seq") comes back and the panel answers only that question; a
+stop/answer without body is called without it. A dict returned with "ok" false: its "error" shows on the window.
 """
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
-from . import __version__, store
+from . import __version__, netpanel, store
 from .sessions import END_ANSWER_S, Refused, Session, _hm
 
 RELEASES = "https://github.com/feranick/lab_translator/releases/latest"
@@ -107,6 +110,33 @@ def refused_text(e: Exception) -> str:
     return f"No session:\n\n{e}"
 
 
+
+def _told(rv, done: str) -> str:
+    if isinstance(rv, dict) and rv.get("ok") is False:
+        return str(rv.get("error") or "not done")
+    return done
+
+
+def answer(panel, request, yes: bool, shown: dict) -> str:
+    """The window's Yes / No: panel.answer with the request dict the window showed (and "yes"); the line to show."""
+    body = dict(shown or {}, request=request, yes=yes)
+    try:
+        rv = panel.answer(request, yes, body) if netpanel._takes(panel.answer, 3) else panel.answer(request, yes)
+    except Exception as e:  # noqa: BLE001 - the window says what failed
+        rv = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return _told(rv, "answered yes" if yes else "answered no")
+
+
+def stop_request(panel, request, shown: dict) -> str:
+    """The window's STOP: panel.stop with the request dict the window showed; the line to show."""
+    body = dict(shown or {}, request=request)
+    try:
+        rv = panel.stop(request, body) if netpanel._takes(panel.stop, 2) else panel.stop(request)
+    except Exception as e:  # noqa: BLE001
+        rv = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return _told(rv, "STOP sent")
+
+
 def main(s_or_factory, panel, close_extra=None) -> int:
     """The window for a session (or a function that makes one: its refusal shown in a dialog). close_extra: called
     once the window closes (dsxt: what else the process serves)."""
@@ -189,12 +219,11 @@ def main(s_or_factory, panel, close_extra=None) -> int:
     q.pack(fill="x")
     qrow = tk.Frame(now_box)
     qrow.pack(fill="x", pady=4)
-    state = {"asked": None, "asked_at": None, "req": None}
+    state = {"asked": None, "asked_at": None, "req": None, "shown": {}}
 
     def ans(yes: bool):
         if state["req"] and panel is not None:
-            panel.answer(state["req"], yes)
-            say("answered yes" if yes else "answered no")
+            say(answer(panel, state["req"], yes, state["shown"]))
 
     yes_b = tk.Button(qrow, text="Yes, go ahead", width=14, command=lambda: ans(True))
     no_b = tk.Button(qrow, text="No, do not run", width=14, command=lambda: ans(False))
@@ -202,9 +231,7 @@ def main(s_or_factory, panel, close_extra=None) -> int:
     no_b.pack(side="left", padx=6)
 
     def stop():
-        if panel is not None:
-            panel.stop(state["req"])                 # at once: no dialog
-        say("STOP sent")
+        say(stop_request(panel, state["req"], state["shown"]) if panel is not None else "STOP sent")  # no dialog
 
     stop_b = tk.Button(root, text="STOP", command=stop, fg="white", activebackground="#8e0000",
                        font=("Segoe UI", 16, "bold"), height=1)
@@ -289,7 +316,7 @@ def main(s_or_factory, panel, close_extra=None) -> int:
         key = (rv.get("request"), rv.get("question")) if rv.get("can_answer") else None
         if key != state["asked"]:
             state["asked"], state["asked_at"] = key, time.time()
-        state["req"] = rv.get("request")
+        state["req"], state["shown"] = rv.get("request"), dict(rv)
         t = texts(s, v, asked_at=state["asked_at"])
         hdr.configure(text=t["header"])
         sub.configure(text=t["sub"])

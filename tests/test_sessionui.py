@@ -74,3 +74,37 @@ def test_the_hint_names_this_instruments_entry():
     """2026-12-09: the Phenom's extension was installed for the DSX: the window names the instrument's own."""
     h = sessionui.client_hint("dsxt")
     assert "labt-client.mcpb" in h and "labt-client-dsxt.mcpb" in h and "phnt" not in h and "restart" in h
+
+
+def test_the_windows_yes_and_stop_carry_what_it_showed():
+    """ls6t (item 8): the window's Yes answers only the question it showed (the panel's own keys come back)."""
+    from lab_translator import sessionui
+
+    class P:
+        got = []
+
+        def answer(self, request, yes, body=None):
+            self.got.append(body)
+            return {"ok": False, "error": "the question changed"} if body.get("seq") != 4 else {"ok": True}
+
+        def stop(self, request, body=None):
+            self.got.append(body)
+            raise RuntimeError("bridge gone")
+    p = P()
+    shown = {"request": "r1", "question": "Fire the laser?", "seq": 4, "can_answer": True}
+    assert sessionui.answer(p, "r1", True, shown) == "answered yes"
+    assert sessionui.answer(p, "r1", False, dict(shown, seq=3)) == "the question changed"
+    assert sessionui.stop_request(p, "r1", shown) == "RuntimeError: bridge gone"
+    assert p.got[0] == dict(shown, yes=True) and p.got[2] == shown
+
+    class Old:
+        calls = []
+
+        def answer(self, request, yes):
+            self.calls.append((request, yes))
+
+        def stop(self, request):
+            self.calls.append(request)
+    o = Old()
+    assert sessionui.answer(o, "r1", False, shown) == "answered no" and sessionui.stop_request(o, "r1", {}) == "STOP sent"
+    assert o.calls == [("r1", False), "r1"]
