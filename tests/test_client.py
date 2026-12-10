@@ -146,9 +146,9 @@ def test_plain_messages(home, address, why):
 
 
 def test_shipped_tools_before_the_first_pairing(home, monkeypatch):
-    monkeypatch.setattr(C, "NAME", "phnt")
+    monkeypatch.setattr(C, "NAME", "ls6t")                           # labt still carries ls6t's list
     names = [t["name"] for t in C.Client().tools()]
-    assert names[:2] == ["pair", "check_connection"] and "study_format" in names and "holder_map" in names
+    assert names[:2] == ["pair", "check_connection"] and "study_format" in names and "laser_check" in names
 
 
 def test_pins_of_phnts_own_client_are_kept(home, monkeypatch):

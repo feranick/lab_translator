@@ -155,6 +155,7 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | ls6t | The browser panel's `/answer` and `/stop` ignored the page's body and always said ok: a click could not say which question it was for, and a refused click looked done. Both now pass the body to the panel and return its dict; the session window passes the request it showed. White paper step 5.3 and 6.1 | labt .24, code |
 | Nicola | labt built every instrument's client (tool lists, extensions, a setup with tick boxes): it did not scale. Each translator now releases its own with `lab_translator.build_client` and the reusable workflow `client.yml`; labt releases the entry for any instrument | labt .26, code, workflows and paper |
 | Nicola | The entry for any instrument needed a restart of the chat app after pairing with another instrument (Claude desktop reads tools at start): it limits using several instruments. labt-client's own `instrument_tools` and `call` reach the paired instrument's tools at once | labt .27, code |
+| phnt | phnt's release has its own `labt-client-phnt` (white paper 10.1, item 8): labt stops building it and deletes its copy of phnt's list | labt 2026.12.10.1 |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 

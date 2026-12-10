@@ -799,8 +799,8 @@ entries that still run labt's program).
 7. **Your USER_GUIDE**: the entry for any instrument from labt's releases (link labt's USER_GUIDE.md), the entry for
    your instrument from your releases (`labt-client-<tool>.mcpb`, `-setup.exe`, `install-labt-client-<tool>.sh`).
 8. **Tell labt's chat** (through Nicola) when your first release with its own client is out: labt then stops building
-   yours (it builds `labt-client-ls6t.*` and `labt-client-phnt.*` from its copies until then, so nobody is left
-   without one) and deletes its copy of your tool list.
+   yours (it builds `labt-client-ls6t.*` from its copy until then, so nobody is left without one; phnt's since
+   labt 2026.12.10.1) and deletes its copy of your tool list.
 9. Check a release: the `.mcpb` lists `pair`, `check_connection` and your tools; on Windows the setup puts
    `labt-client-<tool>.exe` in `%LOCALAPPDATA%\Programs\labt-client-<tool>` and adds the entry `<tool>` (the
    workflow's own test does this on every tag).
@@ -819,8 +819,8 @@ entries that still run labt's program).
 
 ### 10.3 phnt
 
-- Its list: labt keeps the one sent for labt .22 (18 tools, from its MCP server). Make it again into
-  `client_tools/phnt.json` (section 10.1, item 2).
+- Done: phnt releases its own client; labt stopped building it and deleted its copy of phnt's list in 2026.12.10.1.
+  Its list is phnt's `client_tools/phnt.json` (section 10.1, item 2).
 - `title`: "SEM (Thermo Phenom XL)"; keywords "sem,electron microscopy,phenom".
 - A second entry for the same kind of instrument (phnt's `--instance`, e.g. `phnt-pure`): `labt-client-phnt
   install --name phnt-pure`, or the one-line installer with `--name phnt-pure`: it runs phnt's program with that

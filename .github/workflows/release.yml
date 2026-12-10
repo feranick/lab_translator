@@ -5,8 +5,8 @@
 #   .../releases/latest/download/<file> always gives the latest:
 #     labt-client.mcpb (Claude desktop), labt-client-setup.exe (Windows), install-labt-client.sh (macOS, Linux),
 #     labt-client.js, labt_client.py, labt-client-<target>[.exe|.gz] with .sha256, lab_translator-<version>-py3-none-any.whl
-#   Until ls6t and phnt release their own (ADOPTING_LABT.md, step 10), labt also builds theirs from
-#   lab_translator/client_tools/: labt-client-ls6t.*, labt-client-phnt.*. dsxt releases its own (2026.12.09.26).
+#   Until ls6t releases its own (ADOPTING_LABT.md, section 10), labt also builds it from
+#   lab_translator/client_tools/: labt-client-ls6t.*. dsxt (2026.12.09.26) and phnt (2026.12.10.1) release their own.
 name: release
 
 on:
@@ -71,7 +71,7 @@ jobs:
             sleep 10
           done
 
-  # labt-client: for any instrument, and (until they release their own) for ls6t and phnt
+  # labt-client: for any instrument, and (until it releases its own) for ls6t
   client:
     needs: tests
     strategy:
@@ -82,9 +82,6 @@ jobs:
           - tool: ls6t
             title: "Raman (HORIBA XploRA Plus)"
             keywords: "raman,spectroscopy,horiba"
-          - tool: phnt
-            title: "SEM (Thermo Phenom XL)"
-            keywords: "sem,electron microscopy,phenom"
     uses: ./.github/workflows/client.yml
     permissions:
       contents: write

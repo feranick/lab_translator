@@ -17,8 +17,8 @@ At the PC, the window shows what runs and has a red STOP. When you end the sessi
 release page: https://github.com/feranick/lab_translator/releases/latest. If you want two instruments in your chats
 **at the same time** (the DSX in one chat, the SEM in another), install an entry **per instrument** instead (section
 6), each from **that instrument's own release page**: the session window at its PC names it (the DSX's:
-https://github.com/feranick/olympusDSX10_translator/releases/latest). Until the Raman's and the SEM's own release
-pages have theirs, their entries are still on labt's.
+https://github.com/feranick/olympusDSX10_translator/releases/latest). Until the Raman's own release page has its entry,
+it is still on labt's.
 
 | Your chat app | Any instrument (most people) | One entry per instrument (several at once) |
 |---|---|---|
