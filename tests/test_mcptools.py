@@ -40,3 +40,28 @@ def test_lists_and_calls_only_the_user_tools():
     bad = t.call("add", {"a": "x"})
     assert bad.get("isError") or "error" in bad["content"][0]["text"].lower()
     assert t.call("admin_only", {})["isError"]
+
+
+def test_descriptions_are_the_same_on_every_python():
+    """phnt (2026-12-09): Python 3.12 keeps a docstring's indentation, 3.13 strips it: the same tool listed with two
+    descriptions. MCPTools gives the cleaned text on both."""
+    from lab_translator.sessions import MCPTools
+
+    class Server:
+        async def list_tools(self):
+            return [{"name": "a", "description": "First line.\n    the second,\n      indented more.\n    "},
+                    {"name": "b"}]
+    tools = MCPTools(Server()).list()
+    assert tools[0]["description"] == "First line.\nthe second,\n  indented more." and "description" not in tools[1]
+
+
+def test_the_shipped_tool_lists_are_clean():
+    """What labt-client lists before pairing: no indented continuation lines."""
+    import json
+    from pathlib import Path
+    import lab_translator
+    for f in (Path(lab_translator.__file__).parent / "client_tools").glob("*.json"):
+        for t in json.loads(f.read_text(encoding="utf-8")):
+            assert t["name"] != "pair", f.name
+            for line in (t.get("description") or "").split("\n")[1:]:
+                assert not line.startswith(" "), (f.name, t["name"])

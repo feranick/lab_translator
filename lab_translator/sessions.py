@@ -136,6 +136,9 @@ class MCPTools:
 
     def list(self) -> list:
         tools = [self._wire(t) for t in asyncio.run(self.server.list_tools())]
+        for t in tools:             # the same text on every Python: 3.13 strips a docstring's common indentation,
+            if isinstance(t.get("description"), str):           # 3.12 keeps it (phnt, 2026-12-09)
+                t["description"] = inspect.cleandoc(t["description"])
         return [t for t in tools if self.names is None or t["name"] in self.names]
 
     def call(self, name: str, args: dict) -> dict:

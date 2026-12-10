@@ -150,6 +150,7 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | phnt | the session's panel codes only in its own process (the MCP server over SSH could not make a link the session accepts): in `live\panel_codes.json`, `sessions.panel_link(fac)`; the panel's `view(query)` (`?have=<key>`, no PNG sent again each second) | v5 (labt .19, code) |
 | ls6t | `is_live` said False for labt's own live names (the lock, the panel, the session's record) though `migrate_live` moves them; `Limit.lowers` reaches only `profile["limits"]` (documented) | v6 (labt .20, code) |
 | phnt, ls6t | `panel_link` without a facility folder raised a TypeError; `request_usage` with `created` as a number and `studies` as a list (`kinds=`) | labt .21, code |
+| phnt | `client_tools/phnt.json` from its MCP server; descriptions differing between Python 3.12 and 3.13 (cleaned in `MCPTools.list`) | labt .22, code |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 
