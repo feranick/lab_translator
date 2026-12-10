@@ -7,7 +7,7 @@ name = "{{ package | replace('_', '-') }}"
 dynamic = ["version"]      # from {{ package }}/__init__.py: the one place it is set
 description = "Studies (JSON) -> {{ title }} ({{ instrument_name }}); checked results, CLI and MCP server, on labt"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.14"
 {%- if author %}
 authors = [{ name = "{{ author }}" }]
 {%- endif %}

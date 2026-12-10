@@ -27,7 +27,7 @@ https://github.com/feranick/olympusDSX10_translator/releases/latest).
 | Anything else that runs MCP servers, with Python 3.8+ | `labt_client.py` as the app's MCP command | `labt_client.py --name dsxt` |
 
 The Windows setup and the one-line installer add the entry to every chat app they find on your computer: ChatGPT
-desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio and LM Studio Bionic. Each says
+desktop / Codex, Gemini CLI, Cursor, Claude Code, LM Studio and LM Studio Bionic. Each says
 what it did. They need no administrator rights (the program goes in your own folders: `%LOCALAPPDATA%\Programs\labt-client`,
 or `...\labt-client-<instrument>` for an instrument's own, on Windows; `~/.labt-client/bin` on a Mac or Linux). Each
 instrument's is a program of its own: installing or removing one never touches another. Run one again to update it.

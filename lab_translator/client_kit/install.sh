@@ -5,7 +5,7 @@
 #
 # It downloads the program built for this computer (one executable: no Node.js or Python needed), checks it against
 # its SHA-256 from the same release, puts it in ~/.labt-client/bin/__PRODUCT__ and adds its entry (__ENTRY__) to the
-# chat apps it finds (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, LM
+# chat apps it finds (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, LM Studio, LM
 # Studio Bionic), saying what it did. --name NAME (repeatable) adds an entry of that name instead (a second instrument
 # of the same kind: dsxt-2; with labt's program, any instrument's name). Other options go to install as they are
 # (e.g. --apps codex,gemini). Run again to update. Claude desktop: __PRODUCT__.mcpb instead.
@@ -37,7 +37,7 @@ case "$os-$arch" in
   Darwin-arm64) target=macos-arm64 ;;
   Darwin-x86_64) target=macos-x64 ;;
   Linux-x86_64) target=linux-x64 ;;
-  *) say "no build for $os $arch: use labt's Python client (python3 labt_client.py; labt's USER_GUIDE.md, 'By hand')"; exit 1 ;;
+  *) say "no build for $os $arch: use labt's Python client (python3 labt_client.py; labt's USER_GUIDE.md, section 1)"; exit 1 ;;
 esac
 
 home_dir="${HOME:?}"

@@ -328,22 +328,29 @@ def main(fac: Facility, ssh: str | None = None, port: int = 0, open_browser: boo
     """`<tool> admin [--ssh USER@PC]`: the page in this computer's browser."""
     t = fac.inst.tool
     src = Ssh(ssh, remote or f"{t} admin-feed") if ssh else Local(fac)
-    if not ssh:
-        w = src.who()
-        if not w["ok"]:
-            print(w["why"], flush=True)
-            return 2
-    httpd = make_server(src, t, fac.inst.title, port)
-    print(f"{t} admin page: {httpd.url}\n(this window keeps it running: close it, or Ctrl+C, to stop)", flush=True)
-    if open_browser:
-        try:
-            webbrowser.open(httpd.url)
-        except Exception:  # noqa: BLE001
-            pass
+    httpd = None
     try:
-        httpd.serve_forever(poll_interval=0.5)
-    except KeyboardInterrupt:
-        pass
+        if not ssh:
+            w = src.who()
+            if not w["ok"]:
+                print(w["why"], flush=True)
+                return 2
+        httpd = make_server(src, t, fac.inst.title, port)
+        print(f"{t} admin page: {httpd.url}\n(this window keeps it running: close it, or Ctrl+C, to stop)", flush=True)
+        if open_browser:
+            try:
+                webbrowser.open(httpd.url)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            httpd.serve_forever(poll_interval=0.5)
+        except KeyboardInterrupt:
+            pass
+    finally:
+        if httpd is not None:
+            httpd.server_close()
+        if hasattr(src, "close"):
+            src.close()
     return 0
 
 

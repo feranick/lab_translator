@@ -107,3 +107,28 @@ def test_the_ssh_feed(local):
     assert ans[0]["ok"] and ans[0]["result"]["where"] == "the PC, over SSH"
     assert not ans[1]["ok"] and "unknown change" in ans[1]["error"]
     assert ans[2]["result"].startswith("type,")
+
+
+def test_main_closes_ssh_and_server_on_interrupt(fac, monkeypatch):
+    closed = []
+
+    class FakeSsh:
+        def __init__(self, dest, remote):
+            pass
+
+        def close(self):
+            closed.append("ssh")
+
+    class FakeHttpd:
+        url = "http://127.0.0.1:9999/?k=test"
+
+        def serve_forever(self, poll_interval=0.5):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            closed.append("httpd")
+
+    monkeypatch.setattr(A, "Ssh", FakeSsh)
+    monkeypatch.setattr(A, "make_server", lambda src, t, title, port: FakeHttpd())
+    assert A.main(fac, ssh="user@pc", open_browser=False) == 0
+    assert closed == ["httpd", "ssh"]

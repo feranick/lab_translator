@@ -6,7 +6,7 @@
 //     release) or for one instrument (each translator's release, --tool dsxt: its name, title and tool list put in,
 //     its entry by default, its program named labt-client-dsxt so instruments' installs never overwrite each other).
 //   * Claude desktop: built as labt-client.mcpb / labt-client-<tool>.mcpb (it runs under Claude's own Node).
-//   * Other chat apps (ChatGPT / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic): built as
+//   * Other chat apps (ChatGPT / Codex, Gemini CLI, Cursor, Claude Code, LM Studio, Bionic): built as
 //     one program (labt-client.exe, labt-client) or one script (labt-client.js), which also installs itself:
 //     `labt-client install --name dsxt` adds an entry `dsxt` to every chat app found.
 //   * One entry per instrument (`--name NAME`): its own folder ~/.labt-client/NAME (LABT_CLIENT_DIR), its own token
@@ -675,7 +675,7 @@ class Client {
 // nothing. `uninstall` removes the entries; `status` says what is where. `--name NAME` (2026.12.04.11): an entry of
 // that name instead of labt: one per instrument (dsxt, phnt, ls6t...), running the client with `--name NAME`.
 let ENTRY = ENTRY_DEFAULT;
-const ISSUE = 'see USER_GUIDE.md, "By hand"';
+const ISSUE = 'see USER_GUIDE.md, section 1';
 
 function isSea() { try { return require('node:sea').isSea(); } catch (e) { return false; } }
 

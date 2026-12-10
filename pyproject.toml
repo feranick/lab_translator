@@ -7,7 +7,7 @@ name = "lab-translator"
 dynamic = ["version"]
 description = "labt: the facility layer shared by the lab translators (ls6t, phnt, dsxt): policy and limits, paired sessions over HTTPS, the admin page, labt-client"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Nicola Ferralis", email = "ferralis@generalflash.com" }]
 license = { text = "MIT" }
 dependencies = [
