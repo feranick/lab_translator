@@ -823,8 +823,10 @@ entries that still run labt's program).
   window passes the request it showed: drop the `request#seq` workaround (feedback item 8), have the page send
   `{"request", "yes", "seq"}`, keep `seq` in `view()["request"]`, and return `{"ok": False, "error": ...}` for a stale
   click (step 5.3, 6.1).
-- Its old client (`ls6t-client`, `installer/install-ls6t-client.sh`, its extension) goes in the same release, if
-  step 10 item 3's check allows; computers that paired with it keep their pins.
+- Its old client (`ls6t-client`, `installer/install-ls6t-client.sh`, its extension): step 10, item 3 decides. It
+  still pairs with labt's session (ls6t's test), so its installer stays for **one more release**, the guides already
+  pointing at labt-client, and goes in the release after (with that test); had it stopped pairing, it would go at
+  once. Computers that paired with it keep their pins.
 
 ### 10.3 phnt
 
