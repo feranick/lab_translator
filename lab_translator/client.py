@@ -318,13 +318,22 @@ class Client:
         self._mid = 0
         self._lk = threading.Lock()
 
-    @staticmethod
-    def _connect(address: str, timeout: float = TIMEOUT_S):
+    _SSL_CTX: ssl.SSLContext | None = None
+
+    @classmethod
+    def _ssl_context(cls) -> ssl.SSLContext:
+        if cls._SSL_CTX is None:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE             # self-signed: the fingerprint is the check (pinned below)
+            cls._SSL_CTX = ctx
+        return cls._SSL_CTX
+
+    @classmethod
+    def _connect(cls, address: str, timeout: float = TIMEOUT_S):
         """(connection, the certificate's SHA-256 in hex): TLS only, nothing sent yet."""
         host, port = _split(address)
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE             # self-signed: the fingerprint is the check (pinned below)
+        ctx = cls._ssl_context()
         try:
             c = http.client.HTTPSConnection(host, port, context=ctx, timeout=min(CONNECT_S, timeout))
             c.connect()

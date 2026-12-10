@@ -44,9 +44,11 @@ class Refused(Exception):
 class Local:
     """What the page shows and changes, read from this PC's facility folder."""
     where = "this PC"
+    FOR_USERS_TTL_S = 60.0
 
     def __init__(self, fac: Facility):
         self.fac, self.inst, self.files = fac, fac.inst, Files(fac)
+        self._for_users_cache = None
 
     def who(self) -> dict:
         t, user = self.inst.tool, current_user()
@@ -70,16 +72,29 @@ class Local:
         d = self.fac.tls_dir()
         made = list(d.glob("*cert.pem")) if d.exists() else []
         if not made:
+            self._for_users_cache = None
             return None
+        cert = made[0]
         try:
-            fp = tls.fingerprint_of(made[0].read_bytes())
+            st = cert.stat()
+            sig = (str(cert), st.st_mtime_ns, st.st_size, self.inst.port)
+        except OSError:
+            return None
+        now = time.monotonic()
+        cached = self._for_users_cache
+        if cached is not None and cached[0] == sig and now - cached[1] < self.FOR_USERS_TTL_S:
+            return dict(cached[2])
+        try:
+            fp = tls.fingerprint_of(cert.read_bytes())
         except Exception:  # noqa: BLE001
             return None
         port = self.inst.port
         rules = (f"{self.inst.tool} session",)
-        return {"address": f"{tls.url_host(tls.line_host())}:{port}", "fingerprint": tls.short_fingerprint(fp),
-                "fingerprint_full": fp, "client": CLIENT, "firewall": tls.firewall_rule_present(port, rules),
-                "firewall_command": tls.firewall_command(rules[0], port)}
+        res = {"address": f"{tls.url_host(tls.line_host())}:{port}", "fingerprint": tls.short_fingerprint(fp),
+               "fingerprint_full": fp, "client": CLIENT, "firewall": tls.firewall_rule_present(port, rules),
+               "firewall_command": tls.firewall_command(rules[0], port)}
+        self._for_users_cache = (sig, now, res)
+        return dict(res)
 
     def state(self, since: str = "", until: str = "", user: str = "") -> dict:
         w = self.who()
@@ -130,6 +145,7 @@ class Local:
 
     def act(self, op: str, a: dict) -> dict:
         self._need_write()
+        self._for_users_cache = None
         fac = self.fac
         prof = self.inst.profile()
         pol, _ = fac.load_policy(prof)

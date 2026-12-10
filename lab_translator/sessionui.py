@@ -264,16 +264,17 @@ def main(s_or_factory, panel, close_extra=None) -> int:
 
     def draw_line():
         t = s.line()
+        if img["text"] == t:
+            return
         line.configure(state="normal", width=len(t) + 1)     # the whole line, never cut (the window widens)
         line.delete(0, "end")
         line.insert(0, t)
         line.configure(state="readonly")
-        if img["text"] != t:
-            png = qr_png(t)
-            if png:
-                img["qr"] = tk.PhotoImage(data=base64.b64encode(png).decode())
-                qr.configure(image=img["qr"])
-            img["text"] = t
+        png = qr_png(t)
+        if png:
+            img["qr"] = tk.PhotoImage(data=base64.b64encode(png).decode())
+            qr.configure(image=img["qr"])
+        img["text"] = t
 
     closing = {"done": False, "scheduled": False}
     timer = {"id": None}

@@ -61,7 +61,7 @@ def primary_ip() -> str | None:
 
 NAMES_TTL_S = 60          # a PC's names seldom change; looking them up can take seconds (macOS: 5 s per lookup)
 LOOKUP_S = 3.0            # the longest one name lookup may take; past that its answer is left out
-_names: dict = {"at": 0.0, "value": None}
+_names: dict = {"at": 0.0, "value": None, "refreshing": False}
 _names_lock = threading.Lock()
 
 
@@ -80,15 +80,28 @@ def _within(fn, default, limit_s=None):
     return out["v"] if not t.is_alive() else default
 
 
+def _refresh_names_bg() -> None:
+    try:
+        v = _look_up_names()
+        with _names_lock:
+            _names.update(at=time.monotonic(), value=v, refreshing=False)
+    except Exception:  # noqa: BLE001
+        with _names_lock:
+            _names["refreshing"] = False
+
+
 def names(fresh: bool = False) -> dict:
     """This PC's names and IPv4 addresses (loopback included: the PC's own browser): {hostname, fqdn, dns, ips,
     primary_ip}. The certificate's names, and the Host values a server accepts. Kept NAMES_TTL_S (fresh: look up
-    again); each lookup at most LOOKUP_S."""
+    again); stale cache refreshes in the background so UI threads never block on DNS."""
     with _names_lock:
-        if not fresh and _names["value"] is not None and time.monotonic() - _names["at"] < NAMES_TTL_S:
+        if not fresh and _names["value"] is not None:
+            if time.monotonic() - _names["at"] >= NAMES_TTL_S and not _names["refreshing"]:
+                _names["refreshing"] = True
+                threading.Thread(target=_refresh_names_bg, daemon=True).start()
             return copy.deepcopy(_names["value"])
         v = _look_up_names()
-        _names.update(at=time.monotonic(), value=v)
+        _names.update(at=time.monotonic(), value=v, refreshing=False)
         return copy.deepcopy(v)
 
 

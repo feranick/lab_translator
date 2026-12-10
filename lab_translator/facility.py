@@ -95,6 +95,7 @@ class Facility:
         self._lock = threading.Lock()
         self._raw: dict = {}
         self._val: dict = {}
+        self._usage_cache: dict = {}
 
     # ------------------------------------------------------------ folders
     def folder(self) -> Path | None:
@@ -264,6 +265,7 @@ class Facility:
         with self._lock:
             self._raw.clear()
             self._val.clear()
+            self._usage_cache.clear()
 
     def _read_policy(self, p: Path):
         sig = self._sig(p)
@@ -688,25 +690,47 @@ class Facility:
             return []
         rows = []
         stem, want = (safe_name(user).lower(), norm(user)) if user else (None, None)
-        for f in self.usage_dir().glob("*.jsonl"):
+        files = list(self.usage_dir().glob("*.jsonl"))
+        seen_paths = {str(f) for f in files}
+        with self._lock:
+            for k in [k for k in self._usage_cache if k not in seen_paths]:
+                self._usage_cache.pop(k, None)
+        for f in files:
             if stem and f.stem.lower() != stem:
                 continue
+            key = str(f)
             try:
-                fh = open(f, encoding="utf-8", errors="replace")
+                st = f.stat()
+                sig = (st.st_mtime_ns, st.st_size)
             except OSError:
                 continue
-            with fh:
-                for ln in fh:
-                    try:
-                        r = json.loads(ln)
-                    except ValueError:
-                        continue
-                    if not isinstance(r, dict) or (want and norm(r.get("user")) != want):
-                        continue
-                    day = str(r.get("start") or "")[:10]
-                    if (since and day < since) or (until and day > until):
-                        continue
-                    rows.append(r)
+            with self._lock:
+                hit = self._usage_cache.get(key)
+            if hit is not None and hit[0] == sig:
+                parsed = hit[1]
+            else:
+                try:
+                    fh = open(f, encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                parsed = []
+                with fh:
+                    for ln in fh:
+                        try:
+                            r = json.loads(ln)
+                        except ValueError:
+                            continue
+                        if isinstance(r, dict):
+                            parsed.append(r)
+                with self._lock:
+                    self._usage_cache[key] = (sig, parsed)
+            for r in parsed:
+                if want and norm(r.get("user")) != want:
+                    continue
+                day = str(r.get("start") or "")[:10]
+                if (since and day < since) or (until and day > until):
+                    continue
+                rows.append(dict(r))
         rows.sort(key=lambda r: str(r.get("start") or ""), reverse=True)
         return rows
 
