@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.10.2, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
+Version 2026.12.10.4, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -231,6 +231,13 @@ and import it from nowhere). dsxt: `dsx_translator/facility.py` (Appendix A.1).
    `limits` list, worked out from its `LIMITS` tables.
 2. `FAC = Facility(INSTRUMENT)`.
 3. `lock_holder`: the translator's lock as `{request, user, since, pid}`, None when no live process holds it.
+   **Judge "live" by the pid and its start time**, never by the pid alone: record `pid_started =
+   procs.started_at()` (and `since_at = time.time()`) when the lock is taken, and test it with
+   `procs.record_alive(h, "since_at")` (labt 2026.12.10.3). After a log-off Windows soon gives a dead process's
+   pid to another one, which a pid-only check takes for the holder: the instrument stays "busy" for good (the
+   Phenom, 2026-12-10: a session ended by a log-off refused the next one; labt's own records use it since). The
+   same for any other record of a process the translator keeps (a runner, a bridge, a panel). dsxt:
+   `lock.alive` (2026.12.10.2).
 4. `cancel`: `(request, by) -> api.cancel(request, by)`.
 5. `reach_check`: what a session should tell its account at once if the instrument cannot be reached from it
    (LabSpec or the Phenom software open in another account, the bridge not running).
@@ -722,6 +729,7 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 | a `.dsx` file recorded the objective twice, the first stale after an objective swap (as its stage position) | read the last record of a field written more than once, and prefer what the instrument's software shows live; an instrument's own files can carry stale copies (check yours) |
 | the Phenom's labt-client extension installed for the DSX: it paired, and the chat showed the Phenom's tools | fixed in labt .14 (refused before the code is sent); labt's USER_GUIDE says which entry to install |
 | `admin init` dropped an account's live files (copied nowhere: skipped for the root, moved into `live\` only from the root); ls6t's learned corrections would have been lost (found by ls6t's chat at step 0) | fixed in labt .17: copied into `live\`; `live_names` may be patterns |
+| a record of a process judged by its pid alone: after a log-off Windows gave the pid to another process, and the record looked alive (the Phenom, 2026-12-10: the next session refused; dsxt's lock had the same weakness) | record `pid_started`, test with `procs.record_alive` (step 2.3); labt's own records since 2026.12.10.3, dsxt's lock since 2026.12.10.2 |
 | a session's tool waiting longer than labt-client (70 s) | cap waits at `sessions.TOOL_WAIT_S` in a session (step 4.6) |
 
 ## 8. What each translator gains
@@ -866,7 +874,7 @@ LIMITS = [
 def _holder() -> dict | None:
     from . import lock
     h = lock.holder() or {}
-    if not h.get("request") or not lock.pid_alive(h.get("pid")):
+    if not h.get("request") or not lock.alive(h):         # its pid AND start time: procs.record_alive (step 2.3)
         return None
     return {"request": h["request"], "user": h.get("user"), "since": h.get("since"), "pid": h.get("pid")}
 
