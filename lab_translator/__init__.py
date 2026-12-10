@@ -12,9 +12,9 @@ dsxt (DSX1000). See planning.md.
   sessions  a facility session: pairing, the token, /mcp with the translator's own tools, the end, usage
   sessionui the session window (Tk): the line, its QR code, the instrument and the request, STOP, Always on top
   adminpanel the admin page (policy, users, admins, session, usage, for users), on the PC or over SSH
-  client    labt-client: a facility user's chat app to a session (standard library only; client/index.js in Node)
+  client    labt-client: a facility user's chat app to a session (standard library only; client_kit/index.js in Node)
 
 A translator pins one labt version; labt never imports a translator (it is given an `Instrument` description).
 """
-__version__ = "2026.12.09.24"
+__version__ = "2026.12.09.26"
 PROTOCOL = 1            # the client <-> session wire (pair, the bearer token, /mcp): a change tells either to update

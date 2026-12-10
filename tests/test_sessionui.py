@@ -72,8 +72,10 @@ def test_the_window_opens_and_closes(s, monkeypatch):      # pragma: no cover - 
 
 def test_the_hint_names_this_instruments_entry():
     """2026-12-09: the Phenom's extension was installed for the DSX: the window names the instrument's own."""
-    h = sessionui.client_hint("dsxt")
-    assert "labt-client.mcpb" in h and "labt-client-dsxt.mcpb" in h and "phnt" not in h and "restart" in h
+    h = sessionui.client_hint("dsxt", "https://github.com/x/dsxt-repo")
+    assert "labt-client.mcpb" in h and "labt-client-dsxt from https://github.com/x/dsxt-repo/releases/latest" in h
+    assert "phnt" not in h and "restart" in h
+    assert "dsxt's releases" in sessionui.client_hint("dsxt")             # a translator that gave no repo
 
 
 def test_the_windows_yes_and_stop_carry_what_it_showed():

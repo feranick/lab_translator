@@ -6,7 +6,7 @@
 #     labt-client.mcpb (Claude desktop), labt-client-setup.exe (Windows), install-labt-client.sh (macOS, Linux),
 #     labt-client.js, labt_client.py, labt-client-<target>[.exe|.gz] with .sha256, lab_translator-<version>-py3-none-any.whl
 #   Until ls6t and phnt release their own (ADOPTING_LABT.md, step 10), labt also builds theirs from
-#   lab_translator/client_tools/: labt-client-ls6t.*, labt-client-phnt.*. dsxt releases its own (2026.12.09.25).
+#   lab_translator/client_tools/: labt-client-ls6t.*, labt-client-phnt.*. dsxt releases its own (2026.12.09.26).
 name: release
 
 on:

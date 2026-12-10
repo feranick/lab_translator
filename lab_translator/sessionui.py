@@ -28,13 +28,15 @@ from .sessions import END_ANSWER_S, Refused, Session, _hm
 RELEASES = "https://github.com/feranick/lab_translator/releases/latest"
 
 
-def client_hint(tool: str) -> str:
-    """Where labt-client comes from: the entry for any instrument first (most people use one at a time), this
-    instrument's own for several at once (2026-12-09: the Phenom's extension was taken for the DSX's)."""
-    return (f"First time? Your chat needs labt-client, once: {RELEASES} (Claude desktop: labt-client.mcpb, or "
-            f"labt-client-{tool}.mcpb to use several instruments at once; other chat apps: labt-client-setup.exe on "
-            "Windows, install-labt-client.sh on a Mac or Linux). After the first pairing, restart the chat app once. "
-            "The user's guide (USER_GUIDE.md) says how.")
+def client_hint(tool: str, repo: str = "") -> str:
+    """Where labt-client comes from: the entry for any instrument first, from labt (most people use one at a time);
+    this instrument's own, from the translator's releases, for several at once (labt .26: each translator releases its
+    own; 2026-12-09: the Phenom's extension was taken for the DSX's)."""
+    own = f"{repo.rstrip('/')}/releases/latest" if repo else f"{tool}'s releases"
+    return (f"First time? Your chat needs labt-client, once: {RELEASES} (Claude desktop: labt-client.mcpb; other chat "
+            "apps: labt-client-setup.exe on Windows, install-labt-client.sh on a Mac or Linux). After the first "
+            f"pairing, restart the chat app once. To use several instruments at once: labt-client-{tool} from {own}. "
+            "labt's user's guide (USER_GUIDE.md) says how.")
 
 
 YES_DELAY_S = 3.0
@@ -203,7 +205,7 @@ def main(s_or_factory, panel, close_extra=None) -> int:
     qr.pack(anchor="w", pady=4)
     paired = tk.Label(box, anchor="w")
     paired.pack(fill="x")
-    tk.Label(box, text=client_hint(s.inst.tool), anchor="w", fg="#777", wraplength=620, justify="left").pack(fill="x")
+    tk.Label(box, text=client_hint(s.inst.tool, s.inst.repo), anchor="w", fg="#777", wraplength=620, justify="left").pack(fill="x")
     reach = tk.Label(root, anchor="w", fg="#b00020", wraplength=620, justify="left")
     reach.pack(fill="x", padx=14)
 

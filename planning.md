@@ -153,6 +153,7 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | phnt | `client_tools/phnt.json` from its MCP server; descriptions differing between Python 3.12 and 3.13 (cleaned in `MCPTools.list`) | labt .22, code |
 | ls6t | `client_tools/ls6t.json` from its session's own list (its `MCPTools` wrapper: session waits, facility notes); the white paper's step 4.5 makes the file from `INSTRUMENT.tools.list()` | labt .24, data and paper |
 | ls6t | The browser panel's `/answer` and `/stop` ignored the page's body and always said ok: a click could not say which question it was for, and a refused click looked done. Both now pass the body to the panel and return its dict; the session window passes the request it showed. White paper step 5.3 and 6.1 | labt .24, code |
+| Nicola | labt built every instrument's client (tool lists, extensions, a setup with tick boxes): it did not scale. Each translator now releases its own with `lab_translator.build_client` and the reusable workflow `client.yml`; labt releases the entry for any instrument | labt .26, code, workflows and paper |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 
@@ -164,3 +165,60 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
    `lab-translator @ git+https://github.com/feranick/lab_translator@<tag>`); its installer bundles it.
 4. **ls6t and phnt stay as they are until labt is done and dsxt runs on it**; then a white paper (section 9 grown)
    is followed in the same steps by each one's development chat.
+
+## 11. Next: a translator template (Nicola, 2026-12-10; after labt .26 is tested)
+
+**Goal.** A new instrument that needs a translator starts from a ready project, and its development is only about
+that instrument. The template lives in labt's repository only (`template/`), never in the installed package.
+
+**Its purpose: no translator reinvents what is common.** The rule for each piece: common to every translator and
+code (it runs the same whatever the instrument) → labt if it can be a library, the template if it is the project's
+own shape (files, wiring, workflows, tests); differs per instrument → guidance, never copied code.
+
+**Decided: a minimal template, and guidance.** The template holds only what every translator has and what plugs it
+into labt; how to drive an instrument is written as guidance, not as code to copy, since each instrument differs
+(LabSpec's scripting, PyPhenom, DSX-BSW's UI) and copied machinery drifts (the reason labt exists).
+
+**The template (minimal, runs and passes its tests as generated):**
+
+| Part | What it holds |
+|---|---|
+| Package | `pyproject.toml` pinning labt, `<pkg>/__init__.py` (version YYYY.MM.DD.N) |
+| `facility.py` | the `Instrument` (tool, title, port, repo, an example `Limit`, kinds, live files) and `FAC` |
+| `mcp_server.py` | a FastMCP server with `study_format`, `validate_studies`, `run_studies`, `study_status`, `cancel` on a placeholder kind that only waits, the session's wait cap, `USER_TOOLS` |
+| `cli.py` | `mcp`, `status`, `admin`, `admin init`, `session` (labt's window, an empty panel) |
+| `client_tools/<tool>.json` | made by `build_client tools`, with its test |
+| `.github/workflows/` | the tests, and the release's `client` job (labt's reusable workflow) |
+| `tests/` | the facility on a temporary folder, a session over HTTPS serving the tools, the client tool list |
+| `README.md`, `CHANGELOG.md`, `planning.md` | headings with what each is for |
+
+Every place for the instrument is marked `TEMPLATE:`. No bridge, runner, lock or installer of the instrument PC: the
+guidance says how ls6t, phnt and dsxt each did theirs, and where to look.
+
+**The guidance** (`template/GUIDE.md`, or a white paper section), from what the three translators learned:
+1. **Find the control surface**, in this order: a vendor SDK or API (phnt: PyPhenom), the instrument software's own
+   scripting (ls6t: LabSpec's), UI automation as the last resort (dsxt: DSX-BSW through UI Automation); what each
+   costs and how to probe it first (dsxt's discovery, a probe script, the software's own files and logs).
+2. **Read back, never assume**: every setting checked after it is set; the instrument's own files can hold stale
+   values (dsxt: the objective recorded twice).
+3. **Safety first**: limits in the profile, the policy lowering them per account, a person's go-ahead for anything
+   that moves or exposes (Z moves, the laser, the beam), STOP that works at once, nothing a chat can answer for the
+   person.
+4. **One request at a time**: a lock, a runner in its own process, a request that outlives a session, usage lines.
+5. **The study format**: kinds, validation with errors that say the fix, time estimates; a simulator early, so the
+   tests and the chat's first tries need no instrument.
+6. **Phases at the instrument** (dsxt's TESTING: discovery, read-only, the first moves with a person present, then
+   the facility tests L1-L8).
+7. **The installer of the instrument PC** (dsxt's and phnt's: an embeddable Python, labt from its tag, the
+   firewall rule on the port, `admin init` after an update).
+8. Pitfalls already met, each with its translator (white paper section 7 and the translators' corrections).
+
+**How it is made.** Copier (`copier copy gh:feranick/lab_translator --vcs-ref <tag> --subdirectory template <folder>`:
+tool name, title, package, port, repository), whose update path brings later template changes into a project;
+labt's CI generates a project on each tag and runs its tests, so the template never falls behind labt.
+
+**To settle first.**
+1. Whether some of the request machinery (lock, runner, usage, the go-ahead) is generic enough to move into labt
+   itself; until then it stays guidance. Compare ls6t's, phnt's and dsxt's before deciding.
+2. Copier or cookiecutter (Copier's update path is the reason to prefer it).
+3. Where the guidance lives: in `template/` (it travels with a generated project) or in the white paper.

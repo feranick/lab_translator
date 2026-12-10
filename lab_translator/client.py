@@ -1,7 +1,7 @@
 """client.py: labt-client, a facility user's chat app on their own computer to a session at an instrument's PC: one
 client for every instrument (ls6t's Raman, phnt's Phenom, dsxt's DSX). The merge of ls6t's and phnt's clients,
 phnt's being the later with both's field fixes. Standard library only (Python 3.8+), one file: it also runs copied
-alone (`python labt_client.py`). The same client in Node is client/index.js (the Claude desktop extension and the
+alone (`python labt_client.py`). The same client in Node is client_kit/index.js (the Claude desktop extension and the
 single program); change both together (tests run both through the same cases).
 
   * A stdio MCP server for the chat app on one side; the session's /mcp over HTTPS on the instrument PC on the other.
@@ -175,8 +175,8 @@ def _same_instrument(entry: str, tool: str) -> bool:
 def wrong_instrument(entry: str, inst: dict) -> str:
     t = inst.get("tool")
     return (f"this is labt-client's {entry} entry, and the line is for {inst.get('title') or t} ({t}): the code was "
-            f"NOT sent. Use labt-client's {t} entry: in Claude desktop the extension labt-client-{t}.mcpb; in other "
-            f"chat apps `labt-client install --name {t}` (both from {RELEASE})")
+            f"NOT sent. Use {t}'s own entry (labt-client-{t}.mcpb in Claude desktop, from {t}'s releases; elsewhere "
+            f"its setup or one-line installer), or labt's entry for any instrument (labt-client.mcpb, from {RELEASE})")
 
 
 def restart_note(before, now, name=None) -> str | None:

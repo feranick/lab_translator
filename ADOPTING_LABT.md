@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.09.7, for labt 2026.12.09.20 and later (dsxt 2026.12.09.22 is the reference). Author: Nicola Ferralis.
+Version 2026.12.09.8, for labt 2026.12.09.26 and later (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -21,6 +21,7 @@ Contents: [1 Why](#1-why) · [2 Ground rules](#2-ground-rules) · [3 labt in one
 [4 The steps](#4-the-steps) · [5 ls6t: the specifics](#5-ls6t-the-specifics) ·
 [6 phnt: the specifics](#6-phnt-the-specifics) · [7 Pitfalls found in dsxt](#7-pitfalls-found-in-dsxt) ·
 [8 What each translator gains](#8-what-each-translator-gains) · [9 Done when](#9-done-when) ·
+[10 Your own client (labt .26): what each translator does now](#10-your-own-client-labt-26-what-each-translator-does-now) ·
 [Appendix A: dsxt's code](#appendix-a-dsxts-code-the-reference)
 
 ---
@@ -178,7 +179,8 @@ display.
 | `lifecycle` | `Lifecycle(tool)`: `watch_exit(on_exit)`, `exit_requested(since)`, `request_exit()`, `watch_parents(on_gone)`, `exit_file()` |
 | `codes` | `Codes(path)`: one-time codes (labt's sessions and panel use it already) |
 | `store` | `read_json` (retries while Windows holds the file), `write_json` (atomic), `append_jsonl`, `tail_jsonl` |
-| `client` / `client/index.js` | labt-client (facility users' computers). The translator ships nothing for it: its tool list lives in labt, `lab_translator/client_tools/<tool>.json` |
+| `client` / `client_kit/index.js` | labt-client (facility users' computers): the Python client and the Node one |
+| `build_client` | labt-client built for one instrument, from the translator's own repository (labt .26): `python -m lab_translator.build_client --tool <tool> --tools client_tools/<tool>.json ...`; `init` (the Windows setup script), `tools` (the tool list), `stale_tools` (a test), `ci` (labt's reusable workflow `.github/workflows/client.yml`, which a translator's release calls). Step 10 |
 
 ## 4. The steps
 
@@ -331,18 +333,28 @@ written twice, once for the MCP server and once for the session. labt serves the
    `req["session"] = {"id": s.id, "started_at": s.started, "user": s.user, "pid": os.getpid()}`.
 4. Delete `sessions.py` (or leave a few lines that re-export `active`); replace `sessions.ACTIVE` /
    `facility.SESSION` with `sessions.active()`.
-5. **The client's tool list** lives in labt: `lab_translator/client_tools/<tool>.json`, the tools labt-client shows
-   before the first pairing. It must be what the session lists after pairing, so make it from `INSTRUMENT.tools`
-   (the session's own tools) and send it to labt's chat, again whenever a description changes:
+5. **The client's tool list** lives in the translator's own repository (labt .26): `client_tools/<tool>.json`, the
+   tools its labt-client lists before the first pairing (step 10 builds the client from it). It must be what the
+   session lists after pairing, so make it from `INSTRUMENT.tools` (the session's own tools), again whenever a
+   description changes, and commit it:
 
    ```
-   python -c "import json; from <pkg>.<facility module> import INSTRUMENT; print(json.dumps(INSTRUMENT.tools.list(), indent=1))" > <tool>.json
+   python -m lab_translator.build_client tools --instrument <pkg>.<facility module>:INSTRUMENT --out client_tools/<tool>.json
+   ```
+
+   and keep it so with a test (it fails when a description changed and the file did not):
+
+   ```python
+   def test_the_clients_tool_list_is_up_to_date():
+       from lab_translator import build_client
+       assert not build_client.stale_tools(ROOT / "client_tools" / "<tool>.json", INSTRUMENT), \
+           "python -m lab_translator.build_client tools --instrument <pkg>.<module>:INSTRUMENT --out client_tools/<tool>.json"
    ```
 
    Where `INSTRUMENT.tools` is labt's `MCPTools` as is, that is the MCP server's user tools. A translator may wrap
    it to tell a facility user's chat what differs in a session (ls6t: the waits as a session caps them, "In a
    facility session only action 'status' answers", "this account's requests only"), so a chat does not learn a
-   refusal by trying; then the wrapper's list is the one to send.
+   refusal by trying; then the wrapper's list is the one to keep.
 
 6. **A tool's time in a session.** labt-client gives up on a call after 70 s, and `/mcp` answers with JSON only:
    progress notices a tool sends (`ctx.report_progress`) do not reach the chat, and labt does not interrupt a tool.
@@ -450,30 +462,61 @@ Both instruments already run in facility mode. After the update, on each PC:
    users), `panel\tls` to `tls\`, then sets the permissions again.
 3. Check the fingerprint the session window shows against the one before the update.
 
-### Step 10. labt-client replaces the translator's client
+### Step 10. labt-client replaces the translator's client; the translator releases its own
 
 1. Facility users install labt-client once per computer, as labt's [USER_GUIDE.md](USER_GUIDE.md) says. Decided at
    the DSX (2026-12-09), in this order:
-   - **The entry for any instrument is the default** (`labt-client.mcpb`; the Windows setup's "Any instrument"; the
-     one-line installer without `--name`). Most people use one instrument at a time. Chat apps read a server's
-     tools when they start (Claude desktop ignores `list_changed`), so after the first pairing with an instrument
-     the person restarts the chat app once; labt-client says so in its answer to `pair` (`restart_needed`, `note`).
-     Pairing with another instrument replaces the first, and needs the restart again.
-   - **An entry per instrument for several at once** (`labt-client-<tool>.mcpb`, the setup's tick boxes,
-     `--name <tool>`): a chat app runs an MCP server once for all its chats, so one entry is one pairing and one
-     tool list for every chat; two instruments at the same time need two entries. An instrument's entry ships its
-     tools (no restart) and refuses another instrument's session **before** sending the code (labt .14: the Phenom's
-     extension was installed for the DSX and paired with it).
+   - **The entry for any instrument is the default**, from **labt's** releases (`labt-client.mcpb`,
+     `labt-client-setup.exe`, `install-labt-client.sh`). Most people use one instrument at a time. Chat apps read a
+     server's tools when they start (Claude desktop ignores `list_changed`), so after the first pairing with an
+     instrument the person restarts the chat app once; labt-client says so in its answer to `pair`
+     (`restart_needed`, `note`). Pairing with another instrument replaces the first, and needs the restart again.
+   - **An entry per instrument for several at once**, from **the translator's own** releases (labt .26):
+     `labt-client-<tool>.mcpb`, `labt-client-<tool>-setup.exe`, `install-labt-client-<tool>.sh`. A chat app runs an
+     MCP server once for all its chats, so one entry is one pairing and one tool list for every chat; two instruments
+     at the same time need two entries. An instrument's entry carries its tools (no restart) and refuses another
+     instrument's session **before** sending the code (labt .14: the Phenom's extension was installed for the DSX and
+     paired with it). Each is self-contained: its own program (`labt-client-<tool>[.exe]`, its own folder and
+     uninstaller on Windows), so installing or removing one instrument never touches another's or labt's.
    - Each entry has its own token, pins and tools (`~/.labt-client/<name>`; `default` for the entry for any
      instrument). A computer that paired with `ls6t-client` or `phnt-client` keeps its pins (labt-client reads
      `~/.ls6t-client`, `~/.phnt-client` once).
-2. Test the translator's old client against the new session before removing it. If it still pairs and calls tools,
+2. **Build and release your own client** (labt .26), everything from the labt you pin:
+   1. `client_tools/<tool>.json` in your repository (step 4.5), with its test.
+   2. Optional: `python -m lab_translator.build_client init --tool <tool>` writes `installer/<tool>-client.nsi`
+      (labt's Windows setup script, yours from then on: change its texts if you like). Without it, labt's template is
+      used as is. Its first line names the template it came from; the build warns when your labt has a newer one.
+   3. `Instrument(repo="https://github.com/<you>/<repo>")`: the session window names your releases for the
+      per-instrument entry.
+   4. Your release workflow (on your tags) calls labt's reusable workflow, which builds, tests on Linux, macOS and
+      Windows (the program, the one-line installer into a test home, the Windows setup installed silently and
+      removed) and attaches the files to your tag's release:
+
+      ```yaml
+        client:
+          uses: feranick/lab_translator/.github/workflows/client.yml@<the labt tag you pin>
+          permissions:
+            contents: write
+          with:
+            tool: <tool>
+            title: "<what people call it: 'Digital microscope (Olympus DSX1000)'>"
+            keywords: "<a few words, comma-separated>"
+            labt_install: <how your CI installs the labt you pin: dsxt's `python installer/labt.py install`>
+      ```
+
+      Keep `@<tag>` equal to your pin (they move together). By hand, the same:
+      `python -m lab_translator.build_client --tool <tool> --tools client_tools/<tool>.json --title "..." --repo
+      https://github.com/<you>/<repo> --version <your version> [--exe <target>] [--setup makensis --nsi ...]`.
+   5. Check a release's files: `labt-client-<tool>.mcpb` lists `pair`, `check_connection` and your tools; on Windows
+      the setup adds the entry `<tool>`.
+3. Test the translator's old client against the new session before removing it. If it still pairs and calls tools,
    keep its installer for one release, the guides pointing at labt-client; if not, say so in the release notes and
    remove it at once.
-3. Then delete `client.py`, `client_tools.json`, `mcpb/`, `installer/<tool>-client.nsi`,
-   `installer/install-<tool>-client.sh`, `installer/build_mcpb.py`, `installer/build_client_exe.py`, the client jobs
-   of the CI, and the `<tool> client` command (or make it print where labt-client is).
-4. What configures the **admin's own** chat entry on a computer (ls6t's `clients.py`, phnt's `connect.py`: the SSH
+4. Then delete `client.py`, `client_tools.json` (the old one, if not the step 4.5 file), `mcpb/`, the old
+   `installer/<tool>-client.nsi` (if `init` did not write the new one there), `installer/install-<tool>-client.sh`,
+   `installer/build_mcpb.py`, `installer/build_client_exe.py`, your old client jobs of the CI, and the `<tool> client`
+   command (or make it print where labt-client is).
+5. What configures the **admin's own** chat entry on a computer (ls6t's `clients.py`, phnt's `connect.py`: the SSH
    entry, `connect.txt`) is not the facility client: it stays in the translator.
 
 ### Step 11. Documents
@@ -708,9 +751,89 @@ at the end, `sessions`, `lifecycle`), `runner_lock.py` (usage, `current_user`), 
 - `pyproject.toml` pins labt; the installer and CI build it from its tag; `<tool> status` shows labt's version.
 - The whole suite passes, including the translator's facility tests (step 12) and a session over HTTPS serving the
   MCP server's tools.
-- `client_tools/<tool>.json` in labt matches what the session lists (`INSTRUMENT.tools.list()`, sent to labt's chat).
+- `client_tools/<tool>.json` in the translator's repository matches what the session lists (its test), and the
+  translator's release carries its own labt-client (`labt-client-<tool>.mcpb`, `-setup.exe`, `install-...sh`) from
+  labt's reusable workflow.
 - At the instrument: step 13 passed, the certificate's fingerprint unchanged, `admin init` run again.
 - The CHANGELOG names the labt version and what moved; the guides point facility users at labt-client.
+
+## 10. Your own client (labt .26): what each translator does now
+
+Until labt .24, labt built every instrument's client: it kept each translator's tool list
+(`lab_translator/client_tools/<tool>.json`, sent to labt's chat), and its release made `labt-client-<tool>.mcpb` and
+a Windows setup with a tick box per instrument. That does not scale: anyone building a translator on labt would need
+labt to change. From labt .26 **labt releases only the entry for any instrument** and **each translator releases its
+own**, built from its own repository by labt's builder (`lab_translator.build_client`) and labt's reusable workflow
+(`.github/workflows/client.yml`). Nothing of a translator lives in labt any more. dsxt moved in 2026.12.09.23 (the
+reference: its `client_tools/dsxt.json`, `tests/test_client_tools.py`, the `client` job of
+`.github/workflows/installer.yml`, `Instrument(repo=...)`).
+
+What changes for facility users: nothing for the entry for any instrument (labt's release, as before). The entry for
+one instrument now comes from that instrument's releases, as a self-contained package: `labt-client-<tool>.mcpb`, or
+`labt-client-<tool>-setup.exe` (its own program `labt-client-<tool>.exe`, its own folder and uninstaller), or
+`install-labt-client-<tool>.sh`. Each carries its own copy of the program on purpose: most people install only the
+entry for any instrument; those who use several instruments at once install only the instruments they need. A
+computer that installed labt's older setup with an instrument ticked keeps working; installing the instrument's own
+setup replaces that entry (same name), and removing labt's setup later leaves it (labt's uninstaller removes only the
+entries that still run labt's program).
+
+### 10.1 Every translator (ls6t, phnt, and any new one)
+
+1. **Pin labt 2026.12.09.26 or later** (pyproject, the installer's pin). The reusable workflow's `@<tag>` (step 4
+   below) is the same tag: move them together.
+2. **Your tool list in your repository**: `python -m lab_translator.build_client tools --instrument
+   <pkg>.<module>:INSTRUMENT --out client_tools/<tool>.json`, committed, with the test of step 4.5
+   (`build_client.stale_tools`). The file labt keeps for you today is a copy of an older list: do not copy it back,
+   make it.
+3. **`Instrument(repo="https://github.com/<you>/<repo>")`**: the session window then names your releases for the
+   per-instrument entry (labt's releases for the entry for any instrument).
+4. **The `client` job in your release workflow** (step 10, item 2.4: `uses: feranick/lab_translator/.github/workflows/
+   client.yml@<tag>` with `tool`, `title`, `keywords`, `labt_install`; the job needs `permissions: contents: write`).
+   Workflow files are Nicola's to commit: hand him the changed file.
+5. Optional: `python -m lab_translator.build_client init --tool <tool>` for your own `installer/<tool>-client.nsi`
+   (labt's template otherwise).
+6. **Retire your old client** (step 10, items 3-4): its installer, extension, build scripts and CI jobs. The admin's own SSH
+   entry stays (step 10, item 5).
+7. **Your USER_GUIDE**: the entry for any instrument from labt's releases (link labt's USER_GUIDE.md), the entry for
+   your instrument from your releases (`labt-client-<tool>.mcpb`, `-setup.exe`, `install-labt-client-<tool>.sh`).
+8. **Tell labt's chat** (through Nicola) when your first release with its own client is out: labt then stops building
+   yours (it builds `labt-client-ls6t.*` and `labt-client-phnt.*` from its copies until then, so nobody is left
+   without one) and deletes its copy of your tool list.
+9. Check a release: the `.mcpb` lists `pair`, `check_connection` and your tools; on Windows the setup puts
+   `labt-client-<tool>.exe` in `%LOCALAPPDATA%\Programs\labt-client-<tool>` and adds the entry `<tool>` (the
+   workflow's own test does this on every tag).
+
+### 10.2 ls6t
+
+- Its list: labt keeps the one sent with feedback item 7 (ls6t 2026.12.09.6). Make it again from `INSTRUMENT.tools`
+  into `client_tools/ls6t.json` (section 10.1, item 2): ls6t's wrapper (the session waits, the facility notes) is what it lists.
+- `title`: "Raman (HORIBA XploRA Plus)" (labt's interim build uses it); keywords "raman,spectroscopy,horiba".
+- labt .24 also passes the page's body to the panel's `answer(request, yes, body)` and `stop(request, body)`, and the
+  window passes the request it showed: drop the `request#seq` workaround (feedback item 8), have the page send
+  `{"request", "yes", "seq"}`, keep `seq` in `view()["request"]`, and return `{"ok": False, "error": ...}` for a stale
+  click (step 5.3, 6.1).
+- Its old client (`ls6t-client`, `installer/install-ls6t-client.sh`, its extension) goes in the same release, if
+  step 10 item 3's check allows; computers that paired with it keep their pins.
+
+### 10.3 phnt
+
+- Its list: labt keeps the one sent for labt .22 (18 tools, from its MCP server). Make it again into
+  `client_tools/phnt.json` (section 10.1, item 2).
+- `title`: "SEM (Thermo Phenom XL)"; keywords "sem,electron microscopy,phenom".
+- A second entry for the same kind of instrument (phnt's `--instance`, e.g. `phnt-pure`): `labt-client-phnt
+  install --name phnt-pure`, or the one-line installer with `--name phnt-pure`: it runs phnt's program with that
+  entry's own folder, and pairs only with phnt sessions.
+- Its own client release (`phnt-client`, `installer/build_mcpb.py`, `build_client_exe.py`, `phnt-client.nsi`, the
+  client jobs) is replaced by the `client` job; its pins are kept by labt-client (`~/.phnt-client` read once).
+- Optional (labt .24): the panel's `answer`/`stop` take the page's body, so a click can be checked against the
+  question it was for (as ls6t does); the two-argument forms keep working.
+
+### 10.4 A new translator
+
+Steps 2-4 (the `Instrument`, `FAC`, the session's tools), then 10.1: its client exists as soon as its first tag runs
+the `client` job. Choose a tool name that no other translator uses (it names the entry, the program and the folder);
+labt-client refuses a session of another tool before sending the code, so a clash is caught, but users would see two
+entries of one name.
 
 ---
 

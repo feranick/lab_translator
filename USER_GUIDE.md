@@ -1,7 +1,7 @@
 # labt-client: the user's guide
 
 For anyone who runs a facility instrument from their own chat app: the Raman (ls6t), the SEM (phnt) or the digital
-microscope (dsxt). Version 2026.12.09.1, for labt-client 2026.12.09.15 and later.
+microscope (dsxt). Version 2026.12.09.2, for labt-client 2026.12.09.26 and later.
 
 ## How it works, in one paragraph
 
@@ -13,23 +13,25 @@ At the PC, the window shows what runs and has a red STOP. When you end the sessi
 
 ## 1. Install labt-client, once per computer
 
-Everything comes from the release page: https://github.com/feranick/lab_translator/releases/latest
-
-**Which one?** Most people use one instrument at a time: install the entry for **any instrument**. If you want two
-instruments in your chats **at the same time** (the DSX in one chat, the SEM in another), install an entry **per
-instrument** instead (section 6).
+**Which one?** Most people use one instrument at a time: install the entry for **any instrument**, from labt's
+release page: https://github.com/feranick/lab_translator/releases/latest. If you want two instruments in your chats
+**at the same time** (the DSX in one chat, the SEM in another), install an entry **per instrument** instead (section
+6), each from **that instrument's own release page**: the session window at its PC names it (the DSX's:
+https://github.com/feranick/olympusDSX10_translator/releases/latest). Until the Raman's and the SEM's own release
+pages have theirs, their entries are still on labt's.
 
 | Your chat app | Any instrument (most people) | One entry per instrument (several at once) |
 |---|---|---|
-| Claude desktop | `labt-client.mcpb`: open it, or drag it into *Settings > Extensions* | `labt-client-dsxt.mcpb`, `labt-client-phnt.mcpb`, `labt-client-ls6t.mcpb`: one for each instrument you use |
-| Other chat apps on Windows | `labt-client-setup.exe`, with nothing ticked but "Any instrument" | `labt-client-setup.exe`, ticking each instrument |
-| Other chat apps on a Mac or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh` | the same line ending `\| sh -s -- --name dsxt --name phnt` (one `--name` per instrument) |
+| Claude desktop | `labt-client.mcpb`: open it, or drag it into *Settings > Extensions* | `labt-client-<instrument>.mcpb` (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`): one for each instrument you use |
+| Other chat apps on Windows | `labt-client-setup.exe` | `labt-client-<instrument>-setup.exe`, one for each instrument you use |
+| Other chat apps on a Mac or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh` | `curl -fsSL <the instrument's release page>/download/install-labt-client-<instrument>.sh \| sh`, one for each |
 | Anything else that runs MCP servers, with Python 3.8+ | `labt_client.py` as the app's MCP command | `labt_client.py --name dsxt` |
 
 The Windows setup and the one-line installer add the entry to every chat app they find on your computer: ChatGPT
 desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio and LM Studio Bionic. Each says
-what it did. They need no administrator rights (the program goes in your own folders: `%LOCALAPPDATA%\Programs\labt-client`
-on Windows, `~/.labt-client/bin` on a Mac or Linux). Run them again to update or to add an instrument.
+what it did. They need no administrator rights (the program goes in your own folders: `%LOCALAPPDATA%\Programs\labt-client`,
+or `...\labt-client-<instrument>` for an instrument's own, on Windows; `~/.labt-client/bin` on a Mac or Linux). Each
+instrument's is a program of its own: installing or removing one never touches another. Run one again to update it.
 
 **In Claude desktop, take care to open the right file.** `labt-client-phnt.mcpb` is the SEM's; it is not for the
 DSX. labt-client refuses a session of another instrument before it sends your code (section 8 has its message).
@@ -108,8 +110,8 @@ the chat app (section 4) before using the second instrument's tools: until then 
 instrument's tools, and studies written for one instrument are refused by the other. The first instrument's
 certificate stays known: going back to it later only needs a new line from its window.
 
-**Several at once, with one entry per instrument.** Each entry (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`; or
-`--name` per instrument) is a program of its own, with its own pairing, its own tools and its own folder
+**Several at once, with one entry per instrument.** Each entry (`labt-client-dsxt.mcpb`, `-phnt`, `-ls6t`, or
+the instrument's own setup or one-line installer, from that instrument's release page) is a program of its own, with its own pairing, its own tools and its own folder
 (`~/.labt-client/<name>`): the DSX in one chat and the SEM in another, at the same time, with no restart. An entry
 for one instrument refuses to pair with another instrument's session.
 
@@ -134,7 +136,7 @@ pairing and one list of tools, shared by every chat. Two instruments at once nee
 |---|---|
 | "the certificate of ... does not match the fingerprint digits: the code was NOT sent" | the address or the line is not the session's: copy the whole line again from the window. If it persists, tell the admin (someone may be in the way) |
 | "the certificate of ... changed since this computer last paired with it: refused" | the PC's certificate was renewed or replaced: pair again with a new line from the window (it carries the new fingerprint); if nobody renewed it, tell the admin |
-| "this is labt-client's phnt entry, and the line is for ... (dsxt): the code was NOT sent" | you used the entry of another instrument: use the entry it names (`labt-client-dsxt.mcpb`), or the entry for any instrument |
+| "this is labt-client's phnt entry, and the line is for ... (dsxt): the code was NOT sent" | you used the entry of another instrument: use the one it names (`labt-client-dsxt.mcpb` from the DSX's release page), or the entry for any instrument |
 | "cannot reach the instrument's PC at ...: on campus or VPN?" | connect to the university's network or VPN; check that the session window is open at the PC |
 | "nothing answers at ..., which is this computer" | the address is your own computer's: use the line from the session window |
 | "that code was used already", "has expired (5 minutes)", "too many wrong tries", "not the code in the session window" | press **New code** in the window and pair with the new line |
@@ -150,9 +152,9 @@ without pairing and without a code.
 
 ## 9. Updating and removing
 
-- **Update:** the same file or line as in section 1, from the release page. Claude desktop: install the new `.mcpb`
+- **Update:** the same file or line as in section 1, from the same release page. Claude desktop: install the new `.mcpb`
   over the old one. Then restart the chat app.
 - **Remove:** Claude desktop: *Settings > Extensions*, the entry's "..." > Uninstall. Windows: *Settings > Apps >
-  labt-client > Uninstall* (it removes the entries it added). Mac or Linux: `~/.labt-client/bin/labt-client
-  uninstall` (with `--name <instrument>` for an instrument's entry). Your `~/.labt-client` folder can then be
+  labt-client* (or *labt-client-<instrument>*) *> Uninstall* (it removes the entry it added). Mac or Linux:
+  `~/.labt-client/bin/labt-client uninstall`, or `~/.labt-client/bin/labt-client-<instrument> uninstall`. Your `~/.labt-client` folder can then be
   deleted.

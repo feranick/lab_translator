@@ -10,9 +10,9 @@ labt is a Python package (`lab_translator`), a Node client and the client's inst
 translator: each translator describes itself (names, port, folders, limits, kinds, lock, MCP server, what its
 session window shows) and pins one labt version; the translator's installer bundles labt like any dependency.
 
-**Status** (2026.12.09.13): every module of the plan is built and tested on Linux, macOS and Windows. **dsxt runs on
-labt** (dsxt 2026.12.09.19, pinning labt .12). ls6t and phnt move next, each following the white paper
-[ADOPTING_LABT.md](ADOPTING_LABT.md). The design, the decisions and the record: [planning.md](planning.md).
+**Status** (2026.12.09.26): every module of the plan is built and tested on Linux, macOS and Windows. **dsxt runs on
+labt** and releases its own labt-client (dsxt 2026.12.09.23, pinning labt .26; its facility tests at the DSX L1-L4,
+L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTING_LABT.md](ADOPTING_LABT.md). The design, the decisions and the record: [planning.md](planning.md).
 
 | Module | What |
 |---|---|
@@ -25,33 +25,39 @@ labt** (dsxt 2026.12.09.19, pinning labt .12). ls6t and phnt move next, each fol
 | `sessionui` | the session window (ls6t's layout from its field tests, as phnt has it): whose session and until when; the line with Copy, New code, the code's time left and a QR code; paired or not; where labt-client comes from; the instrument now (the translator's rows and warnings) and the request with Yes (after 3 s) and No on the left; STOP, large, red, at once, grey when idle; End session (asks); Always on top (ticked by default, kept); lock the screen, do not log off. `texts()` is what it shows, tested without a display |
 | `adminpanel` | the admin page (phnt's, with ls6t's "For users"): Limits next to the instrument's own, Defaults, Users (every admin and every account listed or that ran a request; its own caps), Admins, Session (End, also its request), Usage (filters, the translator's columns, CSV), For users (the session's address, the certificate's fingerprint, the firewall rule), Changes; an elevated Administrator changes, an admin otherwise reads; on 127.0.0.1 with a key, or `--ssh` from the admin's computer through `admin-feed` |
 | `client` | labt-client in Python (standard library only, 3.8+, runs copied alone): one entry per instrument (`--name dsxt`), pair with the line (the certificate checked before the code is sent), the PC's tools forwarded (listed before pairing from the last list and `client_tools/<name>.json`), token and pins in `~/.labt-client/<name>` (pins of ls6t's and phnt's own clients kept), plain messages, a newer session's protocol said, `labt-client check ADDRESS` |
-| `client/index.js` | the same client in Node, no packages (phnt's, generalised): also installs itself into the chat apps (`install --name dsxt`, `uninstall`, `status`: Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic; backups, only its own entry touched) |
+| `client_kit/index.js` | the same client in Node, no packages (phnt's, generalised): also installs itself into the chat apps (`install`, `uninstall`, `status`: Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic; backups, only its own entry touched); `client_kit/` also holds the Windows setup's and the one-line installer's templates |
+| `build_client` | labt-client built for any instrument (labt's release) or for one instrument (each translator's release, from its own repository: `python -m lab_translator.build_client --tool dsxt --tools client_tools/dsxt.json ...`); the script, the Claude desktop extension, the one-line installer, the program per system (Node's single executable applications), the Windows setup; `init`, `tools`, `stale_tools`, `ci` |
 | `codes` | one-time codes: 8 characters without look-alikes, 5 minutes, one use, 5 wrong tries; only the hash kept; in the process or in a file shared between processes |
 
 ## labt-client for facility users
 
-The user's guide: [USER_GUIDE.md](USER_GUIDE.md). In short, from the release page
-(https://github.com/feranick/lab_translator/releases/latest), once per computer:
+The user's guide: [USER_GUIDE.md](USER_GUIDE.md). In short, once per computer:
 
-| Chat app | Any instrument, one at a time (most people) | One entry per instrument (several at once) |
+| Chat app | Any instrument, one at a time (most people): labt's [releases](https://github.com/feranick/lab_translator/releases/latest) | One entry per instrument (several at once): each instrument's own releases |
 |---|---|---|
-| Claude desktop | `labt-client.mcpb` | `labt-client-ls6t.mcpb` (Raman), `-phnt` (SEM), `-dsxt` (DSX) |
-| Others on Windows (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic) | `labt-client-setup.exe`, "Any instrument" | `labt-client-setup.exe`, the instruments ticked; no administrator rights |
-| Others on macOS or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh` | the same with `\| sh -s -- --name dsxt` (one `--name` per instrument) |
-| Anything with Python 3.8+ | `labt_client.py` as the chat app's MCP command | `labt_client.py --name dsxt` |
+| Claude desktop | `labt-client.mcpb` | `labt-client-<tool>.mcpb` |
+| Others on Windows (ChatGPT desktop / Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic) | `labt-client-setup.exe` | `labt-client-<tool>-setup.exe`; no administrator rights |
+| Others on macOS or Linux | `curl -fsSL https://github.com/feranick/lab_translator/releases/latest/download/install-labt-client.sh \| sh` | `install-labt-client-<tool>.sh` from the instrument's releases, the same way |
+| Anything with Python 3.8+ | `labt_client.py` as the chat app's MCP command | `labt_client.py --name <tool>` |
 
 Then start the session at the instrument's PC and type the line its window shows (or scan its QR code) in the chat.
 With the entry for any instrument, restart the chat app once after pairing with an instrument for the first time
 (chat apps read a server's tools when they start; labt-client says so when it pairs); pairing with another
-instrument replaces the first. An entry for one instrument ships its tools (no restart) and refuses another
+instrument replaces the first. An entry for one instrument carries its tools (no restart) and refuses another
 instrument's session; one entry per instrument is how two instruments are used in two chats at the same time.
+
+**Each translator releases its own instrument's client** (labt .26), built from its own repository by labt's builder
+and labt's reusable workflow (`.github/workflows/client.yml`): its tool list (`client_tools/<tool>.json`) and its
+setup script stay in the translator; labt keeps nothing of any instrument. A new translator built on labt has its
+client with its first tag. [ADOPTING_LABT.md](ADOPTING_LABT.md), section 10. dsxt does since 2026.12.09.23; labt still
+builds ls6t's and phnt's until they do.
 
 ## Releases
 
-Each tag runs `.github/workflows/release.yml`: the tests on Linux, macOS and Windows; then labt-client in every form
-(`installer/build_client.py`: the script and the extensions; `installer/build_client_exe.py`: the programs for
-Windows, Apple Silicon, Intel Macs and Linux, built with Node's single executable applications, and the Windows setup
-`installer/labt-client.nsi`), each tested (the one-line installer from the built files, the setup installed and
-removed silently), attached to the release with labt's wheel, which the translators pin.
+Each tag runs `.github/workflows/release.yml`: the tests on Linux, macOS and Windows; labt's wheel (which the
+translators pin) and `labt_client.py`; then labt-client for any instrument through `.github/workflows/client.yml`,
+the same reusable workflow each translator calls for its own (the script, the extension, the one-line installer, the
+programs for Windows, Apple Silicon, Intel Macs and Linux, the Windows setup; the one-line installer tested from the
+built files, the setup installed and removed silently), all attached to the release.
 
 Development: `pip install -e ".[test]"`, `pytest`. Python 3.10 or later; Node 22 for the Node client's tests.

@@ -1,4 +1,4 @@
-"""The Node client (client/index.js) through the same cases as the Python one, against a real session."""
+"""The Node client (lab_translator/client_kit/index.js) through the same cases as the Python one, against a real session."""
 import json
 import os
 import shutil
@@ -14,7 +14,7 @@ NODE = shutil.which("node")
 def parts(s):
     return s.line().split(" ")
 
-JS = Path(__file__).resolve().parents[1] / "client" / "index.js"
+JS = Path(__file__).resolve().parents[1] / "lab_translator" / "client_kit" / "index.js"
 pytestmark = pytest.mark.skipif(NODE is None, reason="no Node.js")
 
 

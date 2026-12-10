@@ -47,6 +47,8 @@ class Instrument:
     default_kinds: tuple = ()                   # what the policy's defaults allow at first
     port: int = 8643                            # the session's HTTPS port
     version: str = ""                           # the translator's own version (shown with labt's)
+    repo: str = ""                              # the translator's repository: its releases hold this instrument's
+                                                # own labt-client (the session window names it)
     # optional
     profile_checked: Callable[[], tuple] | None = None   # -> (profile, read well): a check against a bad read is not cached
     profile_path: Callable[[], Path | None] | None = None
