@@ -1,4 +1,5 @@
-"""procs.py: processes, through psutil (a process whose pid was reused is told apart by its start time)."""
+"""procs.py: processes, through psutil (a process whose pid was reused is told apart by its start time), and the
+runner of a request started in its own process (spawn_detached)."""
 from __future__ import annotations
 
 
@@ -61,3 +62,34 @@ def record_alive(rec: dict, at_key: str = "started_at") -> bool:
         return True
     t = started_at(pid)
     return t is None or t <= made + 2.0
+
+
+def spawn_detached(cmd: list, folder, log_name: str = "runner.log", pythonpath=None) -> str:
+    """Starts cmd in its own process, detached, so it outlives the call that started it (an MCP server's tool, an SSH
+    session when Windows allows): stdin closed, stdout and stderr appended to folder/log_name, its working folder the
+    request's. pythonpath: put first on PYTHONPATH (the translator's package's parent, so a source checkout works).
+    On Windows it is started outside the chat app's job when Windows allows (the job would end it with the MCP
+    server), else inside it, without a window. Returns how, in words. (The same 22 lines were in ls6t, phnt and
+    dsxt: labt 2026.12.10.6.)"""
+    import os
+    import subprocess
+    from pathlib import Path
+    folder = Path(folder)
+    env = dict(os.environ)
+    if pythonpath:
+        env["PYTHONPATH"] = str(pythonpath) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    log = open(folder / log_name, "ab")
+    kw = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, cwd=str(folder), env=env)
+    try:
+        if os.name == "nt":
+            detached, group, breakaway, nowin = 0x00000008, 0x00000200, 0x01000000, 0x08000000
+            try:
+                subprocess.Popen([str(c) for c in cmd], creationflags=detached | group | breakaway, **kw)
+                return "detached (outside the app's job)"
+            except OSError:
+                subprocess.Popen([str(c) for c in cmd], creationflags=detached | group | nowin, **kw)
+                return "detached, inside the app's job: it ends if the app's connection ends"
+        subprocess.Popen([str(c) for c in cmd], start_new_session=True, **kw)
+        return "detached (own session)"
+    finally:
+        log.close()

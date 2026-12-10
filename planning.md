@@ -218,12 +218,39 @@ guidance says how ls6t, phnt and dsxt each did theirs, and where to look.
    firewall rule on the port, `admin init` after an update).
 8. Pitfalls already met, each with its translator (white paper section 7 and the translators' corrections).
 
+**What the three have in common (compared 2026-12-10, ls6t, phnt and dsxt at their labt versions of that day).**
+Read from the three repositories, function by function:
+
+| Part | ls6t | phnt | dsxt | Verdict |
+|---|---|---|---|---|
+| Starting the runner (detached, outside the app's job on Windows, its log) | `api._spawn` | `api._spawn` | `runner.spawn` | **the same 22 lines three times** (comments included): labt (`procs.spawn_detached`) |
+| PATH on Windows, the setup's log and checks (`_norm`, `_env_key`, `path_add`, `path_remove`, `Log`, `check`) | `winsetup` | `winsetup` | `winsetup` | **identical functions**: labt (`winsetup` helpers); the instrument's own steps stay (LabSpec, PyPhenom, DSX-BSW) |
+| JSON files (atomic write, retry on Windows, tolerant read, jsonl tail) | `store` (122) | `store` (156) | `store` (79) | the same job, labt's `store` does it already: use labt's; ls6t's analysis cache stays its own |
+| Paths and modes (`<PREFIX>_HOME`, `_FACILITY`, `_MODE`, out dir, profile, settings) | `config` (177) | `config` (111) | `config` (94) | the same scheme, plus each its own paths (bridge, PyPhenom): a labt base, the rest the translator's |
+| Ending for an update (`lifecycle`) | wraps labt | wraps labt | wraps labt | done (labt .16) |
+| **The instrument lock** | an exclusive file; the holder judged by its runner's heartbeat; a busy instrument **queues** | an OS lock (`filelock`, freed by the system when the process dies) + `lock.json` for who; busy **refuses** | a JSON record judged by pid and start time (2026.12.10.2); busy refuses | three designs for one job: **one in labt**, phnt's (the OS lock is the robust part) with the start time and an optional wait (ls6t's queue). phnt's `lock_holder` still trusts `lock.json`'s pid after taking the OS lock: the reused-pid gap of 10 Dec (tell phnt) |
+| **The request folder** | `request.json`, `studies.json`, `state.json`, `progress.json`, `runner.json` (heartbeat), `cancel` | `request.json`, `state.json`, `results.json`, `partial_results.json`, `status.json` | `request.json`, `studies.json`, `state.json`, `result.json`, `cancel.json` | the same records under different names: **labt** (`requests`: create, state, result, cancel, list for `jobs`, the heartbeat); what a result holds stays the translator's |
+| **STOP and cancel** | a `cancel` file; watched in the runner | `write_stop` (a `stop` file, any request), a watchdog every 0.5 s | `cancel.json`; `steps.check_stop` | the marker and its check: labt (with the request folder); how the instrument is stopped at once stays the translator's |
+| **The go-ahead** | `waiting.json`, a numbered question, the panel or chat (`confirm` with `question_id`) | `answer.json`, a numbered question (2026.12.10.1), panel or chat | `question.json` / `answer.json`, `question_id`, window, CLI or chat; a chat only its own account's (2026.12.10.1) | the same protocol three times, each fixing the same races (a click on a changed question, a file not yet readable on Windows): **labt** (`goahead`: ask, pending, answer, the rules for the chat); the question's words and when to ask stay the translator's |
+| Usage lines | its own rows, labt reads them | labt's `request_usage` | labt's `request_usage` | done (labt .21) |
+
+**Conclusion.** Before the template, a labt release (or two) takes the parts marked labt: `procs.spawn_detached`,
+the `winsetup` helpers, then `lock`, `requests` (folder, state, result, cancel, list, heartbeat) and `goahead`, each
+with its tests and a white paper step, adopted by each translator at its own pace (dsxt first, as the reference).
+The template then holds only the project's shape and calls them; it gets much smaller, and the three translators
+lose their copies. What stays per instrument, for the guide: the control surface (LabSpec's scripting, PyPhenom,
+DSX-BSW's UI), the study kinds with their checks and analysis, the go-ahead's question and when, stopping the
+instrument at once, the profile and the simulator.
+
+**Done (labt 2026.12.10.6).** `procs.spawn_detached`, `winsetup`, `lock`, `requests`, `goahead` are in labt (white
+paper section 11). Next: dsxt adopts them (the reference, proved at the DSX), then the template is built on them.
+
 **How it is made.** Copier (`copier copy gh:feranick/lab_translator --vcs-ref <tag> --subdirectory template <folder>`:
 tool name, title, package, port, repository), whose update path brings later template changes into a project;
 labt's CI generates a project on each tag and runs its tests, so the template never falls behind labt.
 
 **To settle first.**
-1. Whether some of the request machinery (lock, runner, usage, the go-ahead) is generic enough to move into labt
-   itself; until then it stays guidance. Compare ls6t's, phnt's and dsxt's before deciding.
+1. ~~Whether some of the request machinery is generic enough to move into labt~~: compared 2026-12-10 (the table
+   above): the lock, the request folder, STOP and the go-ahead move into labt first; Nicola decides the order.
 2. Copier or cookiecutter (Copier's update path is the reason to prefer it).
 3. Where the guidance lives: in `template/` (it travels with a generated project) or in the white paper.

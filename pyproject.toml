@@ -14,6 +14,7 @@ dependencies = [
     "cryptography>=41",            # the session's TLS certificate
     "segno>=1.5",                  # the QR code in the session window
     "psutil>=5.9",                 # processes: the installer's request to end, the SSH connection's end
+    "filelock>=3.12",              # the instrument lock (an operating-system lock, freed when its process dies)
 ]
 
 [project.optional-dependencies]

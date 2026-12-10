@@ -1,6 +1,7 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.10.4, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
+Version 2026.12.10.6, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
+section 11) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
 (phenom_translator, Thermo Phenom XL). Each follows the same steps, in order, and ends with its translator running
@@ -22,6 +23,7 @@ Contents: [1 Why](#1-why) · [2 Ground rules](#2-ground-rules) · [3 labt in one
 [6 phnt: the specifics](#6-phnt-the-specifics) · [7 Pitfalls found in dsxt](#7-pitfalls-found-in-dsxt) ·
 [8 What each translator gains](#8-what-each-translator-gains) · [9 Done when](#9-done-when) ·
 [10 Your own client (labt .26): what each translator does now](#10-your-own-client-labt-26-what-each-translator-does-now) ·
+[11 labt's request machinery (2026.12.10.6)](#11-labts-request-machinery-2026121006) ·
 [Appendix A: dsxt's code](#appendix-a-dsxts-code-the-reference)
 
 ---
@@ -179,6 +181,11 @@ display.
 | `lifecycle` | `Lifecycle(tool)`: `watch_exit(on_exit)`, `exit_requested(since)`, `request_exit()`, `watch_parents(on_gone)`, `exit_file()` |
 | `codes` | `Codes(path)`: one-time codes (labt's sessions and panel use it already) |
 | `store` | `read_json` (retries while Windows holds the file), `write_json` (atomic), `append_jsonl`, `tail_jsonl` |
+| `lock` | `InstrumentLock(path)`: `take(request, extra=None, wait_s=0, while_waiting=None)` (None: taken; else the holder), `release(request)`, `holder()`, `held_here()`: an operating-system lock (freed when its process ends) and the record of who holds it (labt 2026.12.10.6, section 11) |
+| `requests` | `RequestStore(out_dir, tool, version)`: `create`, `find`, `recent`; per folder `request`, `studies`, `state`, `set_state`, `finished`, `result`, `write_result`, `cancel` / `cancelled` (STOP), `heartbeat` / `runner_alive` (section 11) |
+| `goahead` | `ask(folder, text, wait_s, show=None, stopped=None)`, `pending(folder)`, `answer(folder, question_id, said, by)`, `chat_refusal(chat_answers, owner, me, facility)` (section 11) |
+| `procs` | `spawn_detached(cmd, folder, pythonpath=...)` (the runner in its own process), `started_at`, `pid_alive`, `record_alive` |
+| `winsetup` | `Log`, `exit_code`, `check_imports`, `add_to_path` / `remove_from_path` (this account's or every account's PATH), `path_add` / `path_remove` (section 11) |
 | `client` / `client_kit/index.js` | labt-client (facility users' computers): the Python client and the Node one |
 | `build_client` | labt-client built for one instrument, from the translator's own repository (labt .26): `python -m lab_translator.build_client --tool <tool> --tools client_tools/<tool>.json ...`; `init` (the Windows setup script), `tools` (the tool list), `stale_tools` (a test), `ci` (labt's reusable workflow `.github/workflows/client.yml`, which a translator's release calls). Step 10 |
 
@@ -848,6 +855,59 @@ Steps 2-4 (the `Instrument`, `FAC`, the session's tools), then 10.1: its client 
 the `client` job. Choose a tool name that no other translator uses (it names the entry, the program and the folder);
 labt-client refuses a session of another tool before sending the code, so a clash is caught, but users would see two
 entries of one name.
+
+## 11. labt's request machinery (2026.12.10.6)
+
+Compared on 2026-12-10 (planning.md, section 11), ls6t, phnt and dsxt each had their own copy of the same parts:
+starting the runner (the same 22 lines in all three), the Windows setup's helpers (identical functions), and, in
+three designs for one job, the instrument lock, the request folder with STOP, and the go-ahead. labt has them now.
+**Adopting them is optional and at each translator's pace**: nothing a translator uses changed, and its own copies
+keep working. Each adoption deletes a copy and the races it had to fix by itself. dsxt adopts first, as the reference;
+labt's translator template (next) is built on them.
+
+### 11.1 The parts
+
+1. **Starting the runner**: `procs.spawn_detached([sys.executable, "-m", "<pkg>.cli", "run-request", folder],
+   folder, pythonpath=<the package's parent>)`: its own process, stdout and stderr to `runner.log`, outside the chat
+   app's job on Windows when allowed (else inside it, without a window). Returns how, in words (`run_studies` says
+   it).
+2. **The Windows setup's helpers** (`winsetup`): `Log(logfile)` (printed, written, warnings collected),
+   `check_imports(modules, log, also=["<pkg>.mcp_server"])`, `add_to_path(install / "bin", machine=..., log=log)`,
+   `remove_from_path`, `exit_code(ok, log)` (0, 1, 2 with warnings: the NSIS installer asks to read them). The
+   instrument's own steps stay the translator's.
+3. **The instrument lock** (`lock.InstrumentLock(path)`): an operating-system lock on `<path>.lock` (filelock, a
+   labt dependency now), held until `release`, freed by the system when the process ends however it ends (a log-off,
+   a crash), and the record `<path>` saying who holds it (request, user, since, pid and its start time). Whoever
+   gets the operating-system lock owns the instrument, so a record its process left behind is never a holder, whatever
+   its pid. `take(request)` refuses at once when busy (phnt's and dsxt's way); `take(request, wait_s=...,
+   while_waiting=queued)` waits for it, calling `queued(holder)` between tries (ls6t's queue; raise from it to give up
+   on a STOP). `holder()` is the facility's `lock_holder`. On a facility PC put it in `live\` (every account writes
+   there).
+4. **The request folder** (`requests`): `RequestStore(out_dir, tool, version)` makes and finds
+   `run_<YYYYmmdd_HHMMSS_mmm>_<hex>/` (sorted by time to the millisecond), with `request.json`, `studies.json`,
+   `state.json` (the runner's only), a folder per study with its `result.json`, `runner.json` (the runner's
+   heartbeat: `heartbeat(f)` every few seconds; `runner_alive(f)` by its pid, start time and age), and `cancel.json`
+   (**STOP**: `cancel(f, by)` from anyone, `cancelled(f)` checked by the runner between steps; stopping the instrument
+   at once stays the translator's). What a result holds is the translator's.
+5. **The go-ahead** (`goahead`): `ask(f, text, wait_s, show=open_window)` writes `question.json` with an id, waits
+   for `answer.json` naming that id, a STOP (`cancel.json`, or `stopped(f)`), or the time; it returns `yes`, `no`,
+   `none` or `stopped` with where it was answered. `answer(f, question_id, said, by)` is what the window, the panel,
+   `<tool> confirm` and the chat's `confirm` call: an answer for a question that is no longer the one waiting is
+   refused (the windows and pages poll about once a second). `chat_refusal(chat_answers, owner, me, facility)`: the
+   chat answers only when the instrument allows it, and on a facility PC only its own account's request. What to ask,
+   and when, stays the translator's: the question names what will move or open, and how far.
+
+### 11.2 What each translator would replace
+
+| Translator | Its own | labt's |
+|---|---|---|
+| ls6t | `api._spawn`; `winsetup`'s PATH, `Log`, `check`; `runner_core`'s lock (`_acquire_lock`, `_release_lock`, `lock_alive`, `holder_alive`, the queue); `cancel`, `runner.json`; `waiting.json` and the panel's answer | `spawn_detached`; `winsetup`; `InstrumentLock(..., wait_s, while_waiting)`; `requests`; `goahead` |
+| phnt | `api._spawn`; `winsetup`'s helpers; `runner_lock` (`take_lock`, `release_lock`, `lock_holder`: its holder record's pid trusted after taking the operating-system lock, the reused-pid gap of 10 Dec), `write_stop`; `answer.json` and the numbered question | the same |
+| dsxt | `runner.spawn`; `winsetup`'s helpers; `lock.py`; `requests.py`; `goahead.py`'s protocol (its question's words stay) | the same (dsxt's own copies were the starting point) |
+
+Adopt one part at a time, each with the translator's tests passing, and keep the record names a translator's tools
+already show (`state.json`, `result.json`) or say in the CHANGELOG what changed. A request folder made by the old code
+still reads: keep reading the old names until no such request remains.
 
 ---
 

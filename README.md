@@ -27,6 +27,11 @@ L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTI
 | `client` | labt-client in Python (standard library only, 3.8+, runs copied alone): one entry per instrument (`--name dsxt`), pair with the line (the certificate checked before the code is sent), the PC's tools forwarded (listed before pairing from the last list and `client_tools/<name>.json`), token and pins in `~/.labt-client/<name>` (pins of ls6t's and phnt's own clients kept), plain messages, a newer session's protocol said, `labt-client check ADDRESS` |
 | `client_kit/index.js` | the same client in Node, no packages (phnt's, generalised): also installs itself into the chat apps (`install`, `uninstall`, `status`: Codex, Gemini CLI, Cursor, Claude Code, Copilot, Windsurf, LM Studio, Bionic; backups, only its own entry touched); `client_kit/` also holds the Windows setup's and the one-line installer's templates |
 | `build_client` | labt-client built for any instrument (labt's release) or for one instrument (each translator's release, from its own repository: `python -m lab_translator.build_client --tool dsxt --tools client_tools/dsxt.json ...`); the script, the Claude desktop extension, the one-line installer, the program per system (Node's single executable applications), the Windows setup; `init`, `tools`, `stale_tools`, `ci` |
+| `lock` | the instrument lock: an operating-system lock (freed when its process ends) and the record of who holds it; take at once or wait (a queue); a record left by a dead process is never a holder |
+| `requests` | a request's folder: request, studies, state, results, STOP (`cancel.json`), the runner's heartbeat; made, found, listed |
+| `goahead` | a person's go-ahead in the request's folder: the numbered question, its answer from the window, the panel, the command line or the chat (when allowed; on a facility PC its own account's only), STOP and the time limit |
+| `procs` | processes by pid and start time (`record_alive`); `spawn_detached`, the runner in its own process |
+| `winsetup` | the Windows setup's shared steps: its log, the imports checked, PATH (this account's or every account's), the exit code |
 | `codes` | one-time codes: 8 characters without look-alikes, 5 minutes, one use, 5 wrong tries; only the hash kept; in the process or in a file shared between processes |
 
 ## labt-client for facility users
