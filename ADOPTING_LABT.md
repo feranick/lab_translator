@@ -808,17 +808,18 @@ entries that still run labt's program).
 7. **Your USER_GUIDE**: the entry for any instrument from labt's releases (link labt's USER_GUIDE.md), the entry for
    your instrument from your releases (`labt-client-<tool>.mcpb`, `-setup.exe`, `install-labt-client-<tool>.sh`).
 8. **Tell labt's chat** (through Nicola) when your first release with its own client is out: labt then stops building
-   yours (it builds `labt-client-ls6t.*` from its copy until then, so nobody is left without one; phnt's since
-   labt 2026.12.10.1) and deletes its copy of your tool list.
+   yours and deletes its copy of your tool list (done for phnt in labt 2026.12.10.1 and ls6t in 2026.12.10.5: labt
+   now builds only the entry for any instrument, and a new translator's client is its own from the start).
 9. Check a release: the `.mcpb` lists `pair`, `check_connection` and your tools; on Windows the setup puts
    `labt-client-<tool>.exe` in `%LOCALAPPDATA%\Programs\labt-client-<tool>` and adds the entry `<tool>` (the
    workflow's own test does this on every tag).
 
 ### 10.2 ls6t
 
-- Its list: labt keeps the one sent with feedback item 7 (ls6t 2026.12.09.6). Make it again from `INSTRUMENT.tools`
-  into `client_tools/ls6t.json` (section 10.1, item 2): ls6t's wrapper (the session waits, the facility notes) is what it lists.
-- `title`: "Raman (HORIBA XploRA Plus)" (labt's interim build uses it); keywords "raman,spectroscopy,horiba".
+- Done: ls6t releases its own client; labt stopped building it and deleted its copy of ls6t's list in 2026.12.10.5.
+  Its list is ls6t's `client_tools/ls6t.json`, made from `INSTRUMENT.tools` (section 10.1, item 2): ls6t's wrapper
+  (the session waits, the facility notes) is what it lists.
+- `title`: "Raman (HORIBA XploRA Plus)"; keywords "raman,spectroscopy,horiba".
 - labt .24 also passes the page's body to the panel's `answer(request, yes, body)` and `stop(request, body)`, and the
   window passes the request it showed: drop the `request#seq` workaround (feedback item 8), have the page send
   `{"request", "yes", "seq"}`, keep `seq` in `view()["request"]`, and return `{"ok": False, "error": ...}` for a stale

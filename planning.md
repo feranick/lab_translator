@@ -158,6 +158,7 @@ as the reference, ls6t's and phnt's specifics and the pitfalls dsxt found.
 | phnt | phnt's release has its own `labt-client-phnt` (white paper 10.1, item 8): labt stops building it and deletes its copy of phnt's list | labt 2026.12.10.1 |
 | Nicola | One chat with the DSX, then the SEM, then the DSX again: the entry for any instrument had kept only the last pairing. It keeps one per instrument now; `call` and `instrument_tools` take `instrument` | labt 2026.12.10.2, code |
 | ls6t | A record of a process judged by its pid alone: a session ended by a log-off refused the next one (labt 2026.12.10.3, ls6t's chat). The white paper says how a translator's own records are judged (`procs.record_alive`); dsxt's lock fixed | labt 2026.12.10.4, paper; dsxt 2026.12.10.2 |
+| ls6t | ls6t's release has its own `labt-client-ls6t`: labt stops building it and deletes its copy of ls6t's list; labt builds only the entry for any instrument | labt 2026.12.10.5 |
 
 ## 10. Decisions (Nicola, 2026-12-09)
 

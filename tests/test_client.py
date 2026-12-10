@@ -147,7 +147,12 @@ def test_plain_messages(home, address, why):
 
 
 def test_shipped_tools_before_the_first_pairing(home, monkeypatch):
-    monkeypatch.setattr(C, "NAME", "ls6t")                           # labt still carries ls6t's list
+    # labt ships no instrument's list since 2026.12.10.5: the mechanism, with a list of its own (a source tree's)
+    shipped = home.parent / "client_tools"
+    shipped.mkdir()
+    (shipped / "fake.json").write_text(json.dumps([{"name": "study_format"}, {"name": "laser_check"}]))
+    monkeypatch.setattr(C, "SHIPPED", shipped)
+    monkeypatch.setattr(C, "NAME", "fake")
     names = [t["name"] for t in C.Client().tools()]
     assert names[:2] == ["pair", "check_connection"] and "study_format" in names and "laser_check" in names
 

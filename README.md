@@ -49,8 +49,7 @@ instrument carries its tools by name from the start and refuses another instrume
 **Each translator releases its own instrument's client** (labt .26), built from its own repository by labt's builder
 and labt's reusable workflow (`.github/workflows/client.yml`): its tool list (`client_tools/<tool>.json`) and its
 setup script stay in the translator; labt keeps nothing of any instrument. A new translator built on labt has its
-client with its first tag. [ADOPTING_LABT.md](ADOPTING_LABT.md), section 10. dsxt and phnt do; labt still builds
-ls6t's until it does.
+client with its first tag. [ADOPTING_LABT.md](ADOPTING_LABT.md), section 10. dsxt, phnt and ls6t do.
 
 ## Releases
 

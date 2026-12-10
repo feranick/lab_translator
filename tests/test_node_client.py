@@ -124,9 +124,7 @@ def test_shipped_tools_and_old_pins(env, tmp_path):
     out = talk(env, [rpc(1, "tools/list")], name="phnt")             # phnt releases its own (labt 2026.12.10.1)
     assert json.loads((Path(env["HOME"]) / ".labt-client" / "phnt" / "pins.json").read_text()) == {
         "sem-pc:8773": "AB" * 32}
-    out = talk(env, [rpc(1, "tools/list")], name="ls6t")             # labt still carries ls6t's list
-    names = [t["name"] for t in out[1][0]["result"]["tools"]]
-    assert "laser_check" in names and "study_format" in names
+    # an instrument's list before pairing: built into its own client (test_build), none shipped by labt
 
 
 def test_plain_messages(env):

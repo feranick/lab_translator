@@ -5,8 +5,8 @@
 #   .../releases/latest/download/<file> always gives the latest:
 #     labt-client.mcpb (Claude desktop), labt-client-setup.exe (Windows), install-labt-client.sh (macOS, Linux),
 #     labt-client.js, labt_client.py, labt-client-<target>[.exe|.gz] with .sha256, lab_translator-<version>-py3-none-any.whl
-#   Until ls6t releases its own (ADOPTING_LABT.md, section 10), labt also builds it from
-#   lab_translator/client_tools/: labt-client-ls6t.*. dsxt (2026.12.09.26) and phnt (2026.12.10.1) release their own.
+#   Each instrument's own labt-client is on its translator's releases (ADOPTING_LABT.md, section 10): dsxt since
+#   2026.12.09.26, phnt since 2026.12.10.1, ls6t since 2026.12.10.5. labt keeps nothing of any instrument.
 name: release
 
 on:
@@ -71,23 +71,11 @@ jobs:
             sleep 10
           done
 
-  # labt-client: for any instrument, and (until it releases its own) for ls6t
+  # labt-client for any instrument (each instrument's own is on its translator's releases)
   client:
     needs: tests
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - tool: ""
-          - tool: ls6t
-            title: "Raman (HORIBA XploRA Plus)"
-            keywords: "raman,spectroscopy,horiba"
     uses: ./.github/workflows/client.yml
     permissions:
       contents: write
     with:
-      tool: ${{ matrix.tool }}
-      title: ${{ matrix.title }}
-      keywords: ${{ matrix.keywords }}
-      tools: ${{ matrix.tool && format('lab_translator/client_tools/{0}.json', matrix.tool) || '' }}
       labt_install: python -m pip install .
