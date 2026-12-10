@@ -249,6 +249,13 @@ say how, for ls6t and phnt (labt 2026.12.10.7). Next: the template, built on the
 
 **Done (labt 2026.12.10.8): the template.** Copier, the guide inside the template (`template/project/GUIDE.md`, it travels with each project); questions: tool, title, instrument_name, package, prefix, port, repo, author, labt_version, version. A generated project passes its 12 tests on the simulator; `tests/test_template.py` keeps it so at every labt release. White paper section 12. Next: the first new instrument generated from it, and what it teaches goes back into the template or the guide.
 
+**ls6t's decision (2026-12-10).** Adopted `spawn_detached`, `winsetup` and the lock; kept its request folder (a cost of
+change: its names are read by every tool, the panels, reanalysis, the bench, 166 procedure tests) and its go-ahead
+(an instrument's reason: asked inside LabSpec, where the operator answers). Recorded in the white paper 11.2 and 11.4
+and in the guide (a go-ahead in the instrument's own software is a design of its own, with the same rules). Asked of
+ls6t: the facility rule that a chat answers only its own account's request (its `confirm` checks the holder, not the
+owner; `goahead.chat_refusal`).
+
 **How it is made.** Copier (`copier copy --vcs-ref <tag> https://github.com/feranick/lab_translator.git <folder>`, `_subdirectory` set in `copier.yml`:
 tool name, title, package, port, repository), whose update path brings later template changes into a project;
 labt's CI generates a project on each tag and runs its tests, so the template never falls behind labt.

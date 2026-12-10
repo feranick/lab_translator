@@ -77,7 +77,11 @@ a failure for what makes the result wrong. Keep the checks in their own module w
   person: `GO_AHEAD_KINDS` and `studies.question_text`, asked once per request by the runner through labt's `goahead`.
   The question names what will move and how far. The chat may answer only when the profile allows it
   (`operator.chat_answers`, off by default), and only the person's own answer (the MCP instructions say so); on a
-  facility PC only for its own account's request (labt's `chat_refusal`).
+  facility PC only for its own account's request (labt's `chat_refusal`). Where the operator works in the
+  instrument's own software, the question can be asked there instead (ls6t asks it inside LabSpec, through its
+  bridge, and keeps its own protocol): then keep the same rules yourself, the answer naming the question still
+  waiting, the chat only when allowed, a facility user's chat only for its own account's request
+  (`goahead.chat_refusal` is a plain function for that).
 - **STOP** works at once, from anywhere: the chat (`cancel`), the command line, the session window. The runner looks
   for it between studies and the instrument's verbs look for it while they wait (`stopped()`); `Instrument.stop_now`
   stops what the hardware is doing where it can. Never ask "are you sure" before a STOP (ls6t's confirmation delayed

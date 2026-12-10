@@ -1,6 +1,6 @@
 # White paper: moving a translator onto labt
 
-Version 2026.12.10.8, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
+Version 2026.12.10.9, for labt 2026.12.09.26 and later (2026.12.10.3 for `procs.record_alive`, 2026.12.10.6 for
 section 11, 2026.12.10.8 for section 12) (dsxt 2026.12.09.23 is the reference). Author: Nicola Ferralis.
 
 **Who this is for:** the development chats of **ls6t** (labspec_translator, HORIBA XploRA Plus Raman) and **phnt**
@@ -903,7 +903,7 @@ labt's translator template (next) is built on them.
 
 | Translator | Its own | labt's |
 |---|---|---|
-| ls6t | `api._spawn`; `winsetup`'s PATH, `Log`, `check`; `runner_core`'s lock (`_acquire_lock`, `_release_lock`, `lock_alive`, `holder_alive`, the queue); `cancel`, `runner.json`; `waiting.json` and the panel's answer | `spawn_detached`; `winsetup`; `InstrumentLock(..., wait_s, while_waiting)`; `requests`; `goahead` |
+| ls6t | `api._spawn`; `winsetup`'s PATH, `Log`, `check`; `runner_core`'s lock (`_acquire_lock`, `_release_lock`, `lock_alive`, `holder_alive`, the queue); `cancel`, `runner.json`; `waiting.json` and the panel's answer | `spawn_detached`; `winsetup`; `InstrumentLock(..., wait_s, while_waiting)`. **Kept by decision (2026-12-10, 11.4):** its request folder's names and its go-ahead |
 | phnt | `api._spawn`; `winsetup`'s helpers; `runner_lock` (`take_lock`, `release_lock`, `lock_holder`: its holder record's pid trusted after taking the operating-system lock, the reused-pid gap of 10 Dec), `write_stop`; `answer.json` and the numbered question | the same |
 | dsxt | `runner.spawn`; `winsetup`'s helpers; `lock.py`; `requests.py`; `goahead.py`'s protocol (its question's words stay) | **done** in dsxt 2026.12.10.3-.5 (section 11.3), tested at the DSX on 2026-12-10 |
 
@@ -1014,6 +1014,20 @@ then let the translator's whole test suite say what changed in meaning. Step by 
 - Its records: `cancel` (a file) and `waiting.json` become `cancel.json` and `question.json`/`answer.json`; read the
   old names while older requests remain.
 
+**ls6t decided (2026-12-10; its planning.md says why) not to adopt two parts:**
+- **The request folder** (`requests`): its names (`<study>/<study>.json`, the `cancel` file) are read by every tool,
+  the panels, reanalysis, the bench and its 166 procedure tests; labt's names (`result.json`, `cancel.json`) would
+  rename them with nothing a user would notice. A cost of change, not an instrument's reason: right for ls6t now; a
+  new translator takes labt's.
+- **The go-ahead** (`goahead`): ls6t's question is asked by its bridge inside LabSpec, where the operator answers it;
+  labt's is a question in the request folder that Python waits on, and adopting it would move the question out of
+  LabSpec. An instrument's reason: the question belongs where the operator works. The rules still apply, and ls6t
+  keeps them: the answer names the question still waiting (its `seq`), the chat answers only when the instrument
+  allows it and only the person's own answer. One rule to check (dsxt 2026.12.10.1): on a facility PC a chat answers
+  only its own account's request. ls6t's `confirm` checks that the request holds the instrument, not whose it is;
+  `goahead.chat_refusal(chat_answers, owner, current_user(), facility)` is a plain function, usable without the rest
+  of the protocol (or ls6t confirms that another account's request cannot be named from a user's chat).
+
 **phnt.**
 - Its `runner_lock.take_lock`, `release_lock` and `lock_holder` are `InstrumentLock` (phnt's own design: an
   operating-system lock and a record). Adopting it also closes phnt's reused-pid gap: `lock_holder` trusted the
@@ -1064,7 +1078,9 @@ template's later changes with `copier update`; it moves its labt pin and its `cl
 
 **The existing translators** do not regenerate: they keep their shape and adopt labt's parts (sections 10 and 11).
 The template is their common shape written down; where one of them differs from it without a reason of its
-instrument, the template's way is the one to converge on.
+instrument, the template's way is the one to converge on, when the change is worth its cost (ls6t's request folder,
+11.4). A go-ahead asked inside the instrument's own software (ls6t: LabSpec) is a reason of the instrument: the
+guide names it as a design of its own.
 
 ---
 
