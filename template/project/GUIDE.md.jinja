@@ -60,6 +60,14 @@ Look in this order, and probe before you build (a script that reads one value an
 Whichever it is, keep it behind `instrument.Instrument`: a few verbs, used by the runner and the session window and by
 nothing else. The simulator implements the same verbs, so everything above them is tested without the instrument.
 
+**When the software can be reached only from its own desktop session**: UI Automation (dsxt), DDE (ftirt, OMNIC),
+an API that attaches to the running program (instront, Bluehill). A command from SSH, or a service in session 0, cannot
+reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.bridge`): a process started in that
+session, at log-in or from SSH (`winsetup.start_in_desktop`: an Interactive scheduled task), which the rest of
+{{ tool }} (CLI, MCP server, runner, over SSH too) calls through files: `Client("{{ tool }}", folder).call(verb, args)`.
+{{ tool }} gives only its verbs (`Verb(fn, allowance_s, tier)`) and how the instrument is (`info`, for the
+heartbeat); `Instrument`'s methods then call the bridge. dsxt's bridge is the one it was taken from.
+
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
 

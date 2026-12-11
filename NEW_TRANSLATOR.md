@@ -137,6 +137,8 @@ git add -A && git commit -m "<version>: generated from labt's translator templat
   LabSpec's), **its user interface only as the last resort** (dsxt: UI Automation of DSX-BSW, which cost most).
 - **Probe before you build:** small scripts in `tools/` that read one value, then set one value and read it back, run
   at the instrument. Record what each returned, with the date.
+- **Where the probes must run:** if they work only on the PC's desktop and not over SSH (UI Automation, DDE, an API
+  that attaches to the running program), the translator needs labt's desktop-session bridge (`GUIDE.md` section 3).
 
 ## 7. Make the project the instrument's
 
