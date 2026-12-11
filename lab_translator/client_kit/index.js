@@ -67,8 +67,11 @@ then; after pairing, study_format first. A question waiting (study_status awaiti
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
 never try to get round it.`;
 const PROXY_INSTRUCTIONS = `This entry keeps a pairing with each instrument paired (pair adds one; pairing again with
-an instrument replaces only its own), so one chat can use several. Tools listed under their own names go to the
-instrument whose tools this chat app listed when it started. For another paired instrument, or when an instrument's
+an instrument replaces only its own), so one chat can use several. A tool given a request (study_status, confirm,
+cancel, get_image...) goes to the instrument that started that request, or to its optional instrument; with several
+paired, a request this client did not start is refused until its instrument is given. Other tools
+listed under their own names go to the instrument whose tools this chat app listed when it started. For another
+paired instrument, or when an instrument's
 tools are not listed by name, use instrument_tools (instrument: which one) to see its tools and call (tool,
 arguments, instrument) to run them: no restart and no new pairing is needed. Say which instrument each request is
 for; with several paired, always give call's instrument.`;
@@ -180,11 +183,38 @@ function save(name, data) {
 // listed: the one whose tools the chat app listed (its tools by name go there)}; before: one {address, token, ...}
 function readBook() {
   const raw = load('session.json');
+  const owners = raw && raw.requests && typeof raw.requests === 'object' && !Array.isArray(raw.requests) ? raw.requests : {};
   if (raw && raw.sessions && typeof raw.sessions === 'object') {
-    return { sessions: raw.sessions, current: raw.current || null, listed: raw.listed || null };
+    return { sessions: raw.sessions, current: raw.current || null, listed: raw.listed || null, requests: owners };
   }
   const k = keyOf(raw.tool);
-  return { sessions: k && (raw.address || raw.tool) ? { [k]: raw } : {}, current: k, listed: k };
+  return { sessions: k && (raw.address || raw.tool) ? { [k]: raw } : {}, current: k, listed: k, requests: {} };
+}
+
+// 2026-12-10, at the DSX: the chat's "yes" to the DSX's go-ahead went to the Phenom (confirm by name: the instrument whose
+// tools the app listed). A request's tools follow the instrument that started it: labt-client learns each request's
+// owner (from the instrument's answers and the calls that named it) and keeps it in session.json (requests).
+const REQUESTS_KEPT = 200;
+const INSTRUMENT_ARG = { type: 'string', description: 'Optional: the paired instrument this request belongs to (its ' +
+  'tool name, e.g. dsxt). Leave it out: labt-client sends the call to the instrument that started the request.' };
+
+function answerOf(result) {
+  // a tools/call result's JSON text, if an answer and not a refusal (an error, or ok: false: a request another
+  // instrument does not know is answered so, and must not make it that request's owner)
+  if (!result || typeof result !== 'object' || result.isError) return null;
+  try {
+    const obj = JSON.parse(result.content[0].text);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && obj.ok !== false ? obj : null;
+  } catch (e) { return null; }
+}
+
+function withInstrumentArg(tools) {
+  // the tools that take a request also take `instrument` (labt-client's routing; never sent to the PC)
+  return tools.map((t) => {
+    const props = ((t && t.inputSchema) || {}).properties || {};
+    if (!('request' in props) || 'instrument' in props) return t;
+    return { ...t, inputSchema: { ...t.inputSchema, properties: { ...props, instrument: INSTRUMENT_ARG } } };
+  });
 }
 
 function keyOf(tool) { return tool ? String(tool).toLowerCase() : null; }
@@ -475,22 +505,22 @@ class Client {
     // unpaired or unreachable: the tools last seen (they answer "pair first")
     const key = this.book.current;
     if (this.book.listed !== key) { this.book.listed = key; this.saveBook(); }
-    if (!this.paired(key)) return LOCAL_TOOLS.concat(knownTools());
+    if (!this.paired(key)) return LOCAL_TOOLS.concat(withInstrumentArg(knownTools()));
     let st; let body;
     try {
       [st, body] = await this.rpc(this.sess(key).address, 'tools/list', {}, this.sess(key).token);
     } catch (e) {
-      return LOCAL_TOOLS.concat(knownTools());
+      return LOCAL_TOOLS.concat(withInstrumentArg(knownTools()));
     }
     if (st === 401) {
       this.drop(key);
-      return LOCAL_TOOLS.concat(knownTools());
+      return LOCAL_TOOLS.concat(withInstrumentArg(knownTools()));
     }
     const remote = (((body || {}).result || {}).tools || []).filter((t) => t && !LOCAL_NAMES.has(t.name));
     if (remote.length) {
       try { save('tools.json', remote); } catch (e) { /* only a cache */ }
     }
-    return LOCAL_TOOLS.concat(remote.length ? remote : knownTools());
+    return LOCAL_TOOLS.concat(withInstrumentArg(remote.length ? remote : knownTools()));
   }
 
   async instrumentTools(name, which) {
@@ -621,13 +651,66 @@ class Client {
         return text({ ok: false, error: "tool: the name of one of the instrument's tools (instrument_tools lists them)" },
           true);
       }
+      if ((args.instrument === undefined || args.instrument === null || args.instrument === '') && 'request' in a) {
+        const r = this.route(a);                                         // the request's own instrument, or refused
+        if (r.error) return text({ ok: false, error: r.error }, true);
+        if (r.key) return this.forward(r.key, String(args.tool), a);
+      }
       const r = this.resolve(args.instrument);
       if (r.error) return text({ ok: false, error: r.error }, true);
       return this.forward(r.key, String(args.tool), a);
     }
-    // a tool by its own name: the instrument whose tools the app listed (its inputs are that one's), if still paired
+    // a tool by its own name. With a request: its instrument (named, else the one that started it); else the
+    // instrument whose tools the app listed (its inputs are that one's), if still paired
+    if (args && typeof args === 'object' && 'request' in args) {
+      const a = { ...args };
+      delete a.instrument;
+      if (args.instrument !== undefined && args.instrument !== null && args.instrument !== '') {
+        const r = this.resolve(args.instrument);
+        if (r.error) return text({ ok: false, error: r.error }, true);
+        return this.forward(r.key, name, a);
+      }
+      const r = this.route(a);
+      if (r.error) return text({ ok: false, error: r.error }, true);
+      if (r.key) return this.forward(r.key, name, a);
+      args = a;
+    }
     const key = this.paired(this.book.listed) ? this.book.listed : this.book.current;
     return this.forward(key, name, args);
+  }
+
+  route(args) {
+    // {key} or {error} for a call naming a request, without an instrument: its owner; not known here and several
+    // instruments paired: refused, sent nowhere (2026-12-10: a request id belongs to one instrument; the default one
+    // would answer for another's request); not known and one paired: that one
+    const own = this.owner(args);
+    if (own) return { key: own };
+    const have = this.pairedList().map((x) => x.instrument);
+    if (have.length > 1) {
+      return { error: `several instruments are paired (${have.join(', ')}) and request ${args.request} was not started ` +
+        `through this client: say which instrument it belongs to (instrument: ${have.join(' or ')}), or use that ` +
+        "instrument's own tool" };
+    }
+    return have.length ? { key: have[0] } : {};
+  }
+
+  owner(args) {
+    // the instrument that started the request these arguments name (null: not known here)
+    const r = args && typeof args === 'object' ? args.request : undefined;
+    return typeof r === 'string' && this.book.requests ? (this.book.requests[r] || null) : null;
+  }
+
+  own(key, ...requests) {
+    // remember which instrument these requests belong to (the newest REQUESTS_KEPT)
+    if (!this.book.requests) this.book.requests = {};
+    const owners = this.book.requests;
+    let changed = false;
+    for (const r of requests) {
+      if (typeof r === 'string' && r && owners[r] !== key) { delete owners[r]; owners[r] = key; changed = true; }
+    }
+    const keys = Object.keys(owners);
+    for (let i = 0; i < keys.length - REQUESTS_KEPT; i++) delete owners[keys[i]];
+    if (changed) this.saveBook();
   }
 
   async forward(key, name, args) {
@@ -660,7 +743,10 @@ class Client {
         : (w || 'the session ended: pair again') }, true);
     }
     if (body && body.error !== undefined) return text({ ok: false, error: errText(body) || `HTTP ${st}` }, true);
-    return (body && body.result) || text({ ok: false, error: `HTTP ${st}` }, true);
+    const res = body && body.result;
+    const ans = answerOf(res);
+    if (ans) this.own(key, ans.request, args && typeof args === 'object' ? args.request : undefined);
+    return res || text({ ok: false, error: `HTTP ${st}` }, true);
   }
 }
 

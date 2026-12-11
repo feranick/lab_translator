@@ -79,6 +79,12 @@ The entry keeps **every instrument you paired** (labt-client 2026.12.10.2 and la
 the SEM, and the same chat goes on using both, saying which one each request is for. Pairing again is needed only
 when that instrument's session ends.
 
+A request's own tools (its progress, its go-ahead, STOP, its images) go to **the instrument that started it**, whichever
+instrument's tools the chat app lists (labt-client 2026.12.10.19 and later): your "yes" to the DSX's question reaches
+the DSX even with the SEM's tools listed. If that instrument's session has ended, they say so and go nowhere else. A
+request labt-client did not start itself (from another chat, or before it was updated) goes nowhere while several
+instruments are paired: the chat is asked to say which instrument it belongs to.
+
 An **entry for one instrument** (`labt-client-dsxt.mcpb`) carries its tools from the start.
 
 ## 5. Use the instrument

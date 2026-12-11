@@ -61,8 +61,10 @@ then; after pairing, study_format first. A question waiting (study_status awaiti
 word; confirm only with the person's own answer. A refusal that ends "ask the instrument's admin": tell the person so,
 never try to get round it.
 This entry keeps a pairing with each instrument paired (pair adds one; pairing again with an instrument replaces only
-its own), so one chat can use several. Tools listed under their own names go to the instrument whose tools this chat
-app listed when it started. For another paired instrument, or when an instrument's tools are not listed by name, use
+its own), so one chat can use several. A tool given a request (study_status, confirm, cancel, get_image...) goes to the
+instrument that started that request, or to its optional instrument; with several paired, a request this client did
+not start is refused until its instrument is given. Other tools listed under their own names go to
+the instrument whose tools this chat app listed when it started. For another paired instrument, or when an instrument's tools are not listed by name, use
 instrument_tools (instrument: which one) to see its tools and call (tool, arguments, instrument) to run them: no
 restart and no new pairing is needed. Say which instrument each request is for; with several paired, always give
 call's instrument."""
@@ -174,10 +176,45 @@ def _read_book() -> dict:
     instrument keeps one per instrument, so one chat uses several; an instrument's own entry keeps one. Before: one
     {address, token, ...}, read as it is."""
     raw = _load("session.json")
+    owners = raw.get("requests") if isinstance(raw.get("requests"), dict) else {}
     if isinstance(raw.get("sessions"), dict):
-        return {"sessions": raw["sessions"], "current": raw.get("current"), "listed": raw.get("listed")}
+        return {"sessions": raw["sessions"], "current": raw.get("current"), "listed": raw.get("listed"),
+                "requests": owners}
     k = str(raw["tool"]).lower() if raw.get("tool") else None
-    return {"sessions": {k: raw} if k and (raw.get("address") or raw.get("tool")) else {}, "current": k, "listed": k}
+    return {"sessions": {k: raw} if k and (raw.get("address") or raw.get("tool")) else {}, "current": k, "listed": k,
+            "requests": {}}
+
+
+# 2026-12-10, at the DSX: the chat's "yes" to the DSX's go-ahead went to the Phenom (confirm by name: the instrument whose
+# tools the app listed). A request's tools follow the instrument that started it: labt-client learns each request's
+# owner (from the instrument's answers and the calls that named it) and keeps it in session.json beside the pairings.
+REQUESTS_KEPT = 200
+INSTRUMENT_ARG = {"type": "string", "description": (
+    "Optional: the paired instrument this request belongs to (its tool name, e.g. dsxt). Leave it out: labt-client "
+    "sends the call to the instrument that started the request.")}
+
+
+def _answer_of(result) -> dict | None:
+    """A tools/call result's JSON text, if it is an answer and not a refusal (an error, or ok: false: a request
+    another instrument does not know is answered so, and must not make it that request's owner)."""
+    if not isinstance(result, dict) or result.get("isError"):
+        return None
+    try:
+        obj = json.loads(result["content"][0]["text"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return obj if isinstance(obj, dict) and obj.get("ok") is not False else None
+
+
+def _with_instrument_arg(tools: list) -> list:
+    """The tools that take a request also take `instrument` (labt-client's routing; never sent to the PC)."""
+    out = []
+    for t in tools:
+        props = (t.get("inputSchema") or {}).get("properties") or {}
+        if "request" in props and "instrument" not in props:
+            t = {**t, "inputSchema": {**t["inputSchema"], "properties": {**props, "instrument": INSTRUMENT_ARG}}}
+        out.append(t)
+    return out
 
 
 def _book_tool(b: dict):
@@ -451,22 +488,22 @@ class Client:
                 self._save_book()
         local = list(LOCAL_TOOLS + PROXY_TOOLS)
         if not self.paired(key):
-            return local + known_tools()
+            return local + _with_instrument_arg(known_tools())
         x = self.sess(key)
         try:
             st, body = self._rpc(x["address"], "tools/list", {}, x["token"])
         except (Unreachable, Mismatch):
-            return local + known_tools()
+            return local + _with_instrument_arg(known_tools())
         if st == 401:
             self._drop(key)
-            return local + known_tools()
+            return local + _with_instrument_arg(known_tools())
         remote = [t for t in (body.get("result") or {}).get("tools", []) if t.get("name") not in LOCAL_NAMES]
         if remote:
             try:
                 _save("tools.json", remote)
             except OSError:
                 pass
-        return local + (remote or known_tools())
+        return local + _with_instrument_arg(remote or known_tools())
 
     def instrument_tools(self, name=None, which=None) -> dict:
         """A paired instrument's tools now, for call (2026-12-10)."""
@@ -584,13 +621,67 @@ class Client:
             if not tool or tool in ("call", "instrument_tools"):
                 return _text({"ok": False, "error": "tool: the name of one of the instrument's tools "
                                                     "(instrument_tools lists them)"}, True)
+            if args.get("instrument") in (None, "") and "request" in a:
+                key, err = self.route(a)                              # the request's own instrument, or refused
+                if err:
+                    return _text({"ok": False, "error": err}, True)
+                if key:
+                    return self.forward(key, tool, a)
             key, err = self.resolve(args.get("instrument"))
             if err:
                 return _text({"ok": False, "error": err}, True)
             return self.forward(key, tool, a)
-        # a tool by its own name: the instrument whose tools the app listed (its inputs are that one's), if paired
+        # a tool by its own name. With a request: its instrument (named, else the one that started it); else the
+        # instrument whose tools the app listed (its inputs are that one's), if paired
+        if "request" in args:
+            a = {k: v for k, v in args.items() if k != "instrument"}
+            if args.get("instrument") not in (None, ""):
+                key, err = self.resolve(args["instrument"])
+                if err:
+                    return _text({"ok": False, "error": err}, True)
+                return self.forward(key, name, a)
+            key, err = self.route(a)
+            if err:
+                return _text({"ok": False, "error": err}, True)
+            if key:
+                return self.forward(key, name, a)
+            args = a
         listed = self.book.get("listed")
         return self.forward(listed if self.paired(listed) else self.book.get("current"), name, args)
+
+    def route(self, args: dict):
+        """(key, error) for a call naming a request, without an instrument: its owner; not known here and several
+        instruments paired: refused, sent nowhere (2026-12-10: a request id belongs to one instrument; the default one
+        would answer for another's request); not known and one paired: that one."""
+        own = self.owner(args)
+        if own:
+            return own, None
+        have = [x["instrument"] for x in self.paired_list()]
+        if len(have) > 1:
+            return None, (f"several instruments are paired ({', '.join(have)}) and request {args.get('request')} was not "
+                          "started through this client: say which instrument it belongs to (instrument: "
+                          f"{' or '.join(have)}), or use that instrument's own tool")
+        return (have[0] if have else None), None
+
+    def owner(self, args: dict):
+        """The instrument that started the request these arguments name (None: not known here)."""
+        r = args.get("request") if isinstance(args, dict) else None
+        return self.book.get("requests", {}).get(r) if isinstance(r, str) else None
+
+    def _own(self, key, *requests):
+        """Remember which instrument these requests belong to (the newest REQUESTS_KEPT)."""
+        with self._lk:
+            owners = self.book.setdefault("requests", {})
+            changed = False
+            for r in requests:
+                if isinstance(r, str) and r and owners.get(r) != key:
+                    owners.pop(r, None)
+                    owners[r] = key
+                    changed = True
+            while len(owners) > REQUESTS_KEPT:
+                owners.pop(next(iter(owners)))
+            if changed:
+                self._save_book()
 
     def forward(self, key, name: str, args: dict) -> dict:
         if not self.paired(key):
@@ -621,7 +712,11 @@ class Client:
                           if why.startswith("no session") else (why or "the session ended: pair again")}, True)
         if "error" in body:
             return _text({"ok": False, "error": _err_text(body) or f"HTTP {st}"}, True)
-        return body.get("result") or _text({"ok": False, "error": f"HTTP {st}"}, True)
+        res = body.get("result")
+        ans = _answer_of(res)
+        if ans is not None:
+            self._own(key, ans.get("request"), args.get("request") if isinstance(args, dict) else None)
+        return res or _text({"ok": False, "error": f"HTTP {st}"}, True)
 
 
 def serve(inp=None, out=None) -> int:

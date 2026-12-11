@@ -207,12 +207,49 @@ def test_one_chat_two_instruments(home, sess, sess2, monkeypatch):
     assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}}))["request"] == "o1"   # the last paired
     assert "paired: fake, other" in body(cl.call("call", {"tool": "x", "instrument": "nope"}))["error"]
     t = body(cl.call("instrument_tools", {"instrument": "other"}))
-    assert {x["name"] for x in t["tools"]} == {"other_format", "run_studies"}
+    assert {x["name"] for x in t["tools"]} == {"other_format", "run_studies", "confirm"}
     assert C.Client().paired("fake") and C.Client().paired("other")                 # kept across a restart
     sess2.end("test: the other's session ended")
     assert cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"})["isError"]
     assert body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "fake"}))["request"] == "r1"
     assert C.Client().paired("fake") and not C.Client().paired("other")
+
+
+def test_a_requests_tools_follow_its_instrument(home, sess, sess2, monkeypatch):
+    """2026-12-10, at the DSX: two instruments paired, the app listing the Phenom's tools; the chat's "yes" to the
+    DSX's go-ahead (confirm, by name) went to the Phenom. A request's tools now go to the instrument that started it."""
+    monkeypatch.setattr(C, "NAME", None)
+    body = lambda r: json.loads(r["content"][0]["text"])  # noqa: E731
+    cl = C.Client()
+    assert cl.pair(*parts(sess))["ok"]
+    cl.tools()                                                         # the app lists fake's tools
+    assert cl.pair(*parts(sess2))["ok"]
+    r = body(cl.call("call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"}))
+    assert r["request"] == "o1"
+    out = body(cl.call("confirm", {"request": "o1", "answer": "yes"}))   # by name; the app listed fake's tools
+    assert out["ok"] and out["by"] == "other"
+    out = body(cl.call("call", {"tool": "confirm", "arguments": {"request": "o1", "answer": "yes"}}))
+    assert out["by"] == "other"
+    for a in ({"request": "r9", "answer": "no"}, {"request": "o7", "answer": "yes"}):        # not known here, two paired:
+        out = cl.call("confirm", a)                                                       # refused, sent nowhere
+        assert out["isError"] and "several instruments are paired (fake, other)" in body(out)["error"]
+        assert "by" not in body(out) and "instrument: fake or other" in body(out)["error"]
+    out = cl.call("call", {"tool": "confirm", "arguments": {"request": "r9", "answer": "no"}})   # call without instrument
+    assert out["isError"] and "several instruments are paired" in body(out)["error"]
+    out = body(cl.call("confirm", {"request": "o7", "answer": "yes", "instrument": "fake"}))   # named wrong: fake refuses
+    assert out["ok"] is False and C.Client().owner({"request": "o7"}) is None                  # ... which teaches nothing
+    out = body(cl.call("confirm", {"request": "o7", "answer": "yes", "instrument": "other"}))   # named
+    assert out["by"] == "other" and "instrument" not in out
+    assert C.Client().owner({"request": "o7"}) == "other"                # learned, and kept across a restart
+    t = {x["name"]: x for x in cl.tools()}
+    assert "instrument" in t["confirm"]["inputSchema"]["properties"]      # the tools that take a request
+    assert "instrument" not in t["run_studies"]["inputSchema"]["properties"]
+    sess2.end("test: the other's session ended")                          # its owner gone: refused, never elsewhere
+    out = cl.call("confirm", {"request": "o1", "answer": "yes"})
+    assert out["isError"] and "session ended" in body(out)["error"]       # the other's own answer
+    out = cl.call("confirm", {"request": "o1", "answer": "yes"})
+    assert out["isError"] and "other: not paired" in body(out)["error"]   # and from then on: not paired
+    assert body(cl.call("confirm", {"request": "r5", "answer": "yes"}))["by"] == "fake"   # one paired: that one
 
 
 def test_an_instruments_own_entry_keeps_one_pairing(home, sess, sess2, monkeypatch):

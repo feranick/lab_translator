@@ -176,13 +176,53 @@ def test_one_chat_two_instruments(env, sess, sess2):
     assert out[8][0]["result"]["isError"] and "paired: fake, other" in result_json(out[8][0])["error"]
     t = result_json(talk(env, [rpc(9, "tools/call", {"name": "instrument_tools",
                                                      "arguments": {"instrument": "other"}})], name=None)[9][0])
-    assert t["instrument"] == "other" and {x["name"] for x in t["tools"]} == {"other_format", "run_studies"}
+    assert t["instrument"] == "other" and {x["name"] for x in t["tools"]} == {"other_format", "run_studies", "confirm"}
     # one session ends: only its pairing goes
     sess2.end("test: the other's session ended")
     out = talk(env, [call(10, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"})], name=None)
     assert out[10][0]["result"]["isError"]
     out = talk(env, [call(11, {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "fake"})], name=None)
     assert result_json(out[11][0])["request"] == "r1"
+
+
+def test_a_requests_tools_follow_its_instrument(env, sess, sess2):
+    """2026-12-10, at the DSX: two instruments paired, the app listing the Phenom's tools; the chat's "yes" to the
+    DSX's go-ahead (confirm, by name) went to the Phenom. A request's tools now go to the instrument that started it."""
+    a1, c1, f1 = parts(sess)
+    a2, c2, f2 = parts(sess2)
+    pair = lambda i, a, c, f: rpc(i, "tools/call", {"name": "pair", "arguments": {"address": a, "code": c,  # noqa: E731
+                                                                                "fingerprint": f}})
+    by_name = lambda i, n, a: rpc(i, "tools/call", {"name": n, "arguments": a})  # noqa: E731
+    assert result_json(talk(env, [pair(1, a1, c1, f1)], name=None)[1][0])["ok"]
+    talk(env, [rpc(2, "tools/list")], name=None)                       # the app lists fake's tools
+    assert result_json(talk(env, [pair(3, a2, c2, f2)], name=None)[3][0])["ok"]
+    out = talk(env, [by_name(4, "call", {"tool": "run_studies", "arguments": {"studies": {}}, "instrument": "other"})],
+               name=None)
+    assert result_json(out[4][0])["request"] == "o1"
+    out = talk(env, [by_name(5, "confirm", {"request": "o1", "answer": "yes"})], name=None)
+    assert result_json(out[5][0])["by"] == "other"                     # by name, yet to the request's instrument
+    out = talk(env, [by_name(6, "call", {"tool": "confirm", "arguments": {"request": "o1", "answer": "yes"}})], name=None)
+    assert result_json(out[6][0])["by"] == "other"
+    out = talk(env, [by_name(7, "confirm", {"request": "o7", "answer": "yes"})], name=None)
+    assert out[7][0]["result"]["isError"]                              # not known here, two paired: refused, sent nowhere
+    assert "several instruments are paired (fake, other)" in result_json(out[7][0])["error"]
+    out = talk(env, [by_name(71, "call", {"tool": "confirm", "arguments": {"request": "o7", "answer": "yes"}})], name=None)
+    assert out[71][0]["result"]["isError"] and "several instruments are paired" in result_json(out[71][0])["error"]
+    out = talk(env, [by_name(72, "confirm", {"request": "o7", "answer": "yes", "instrument": "fake"})], name=None)
+    assert result_json(out[72][0])["ok"] is False                      # named wrong: fake refuses, which teaches nothing
+    out = talk(env, [by_name(8, "confirm", {"request": "o7", "answer": "yes", "instrument": "other"})], name=None)
+    assert result_json(out[8][0])["by"] == "other"                     # named: there
+    book = json.loads((Path(env["HOME"]) / ".labt-client" / "default" / "session.json").read_text())
+    assert book["requests"] == {"o1": "other", "o7": "other"}          # the refusals taught nothing
+    tools = {t["name"]: t for t in talk(env, [rpc(9, "tools/list")], name=None)[9][0]["result"]["tools"]}
+    assert "instrument" in tools["confirm"]["inputSchema"]["properties"]
+    assert "instrument" not in tools["run_studies"]["inputSchema"]["properties"]
+    sess2.end("test: the other's session ended")                       # its owner gone: refused, never elsewhere
+    out = talk(env, [by_name(10, "confirm", {"request": "o1", "answer": "yes"})], name=None)
+    assert out[10][0]["result"]["isError"] and "fake" not in result_json(out[10][0]).get("by", "")
+    talk(env, [by_name(11, "confirm", {"request": "o1", "answer": "yes"})], name=None)    # its pairing dropped
+    out = talk(env, [by_name(12, "confirm", {"request": "r5", "answer": "yes"})], name=None)
+    assert result_json(out[12][0])["by"] == "fake"                     # one paired: that one
 
 
 def test_an_old_single_pairing_is_kept(env, sess):

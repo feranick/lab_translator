@@ -51,7 +51,13 @@ def sess(fac, inst, monkeypatch):
         """Runs."""
         return {"ok": True, "request": "r1"}
 
-    inst.tools = sessions.FunctionTools({"study_format": study_format, "run_studies": run_studies})
+    def confirm(request: str, answer: str) -> dict:
+        """The go-ahead (its requests start with r; another's: not found, as a translator answers)."""
+        if not request.startswith("r"):
+            return {"ok": False, "errors": [f"request {request!r} not found"]}
+        return {"ok": True, "by": "fake", "request": request, "answer": answer}
+
+    inst.tools = sessions.FunctionTools({"study_format": study_format, "run_studies": run_studies, "confirm": confirm})
     inst.instrument_name = lambda: "FAKE-1"
     inst.port = 0
     monkeypatch.setattr(sessions, "END_ANSWER_S", 0.1)
@@ -86,7 +92,13 @@ def sess2(tmp_path, monkeypatch):
         """Runs on the other."""
         return {"ok": True, "request": "o1"}
 
-    i.tools = sessions.FunctionTools({"other_format": other_format, "run_studies": run_studies})
+    def confirm(request: str, answer: str) -> dict:
+        """The other's go-ahead (its requests start with o)."""
+        if not request.startswith("o"):
+            return {"ok": False, "errors": [f"request {request!r} not found"]}
+        return {"ok": True, "by": "other", "request": request, "answer": answer}
+
+    i.tools = sessions.FunctionTools({"other_format": other_format, "run_studies": run_studies, "confirm": confirm})
     i.instrument_name = lambda: "OTHER-1"
     monkeypatch.setattr(sessions, "END_ANSWER_S", 0.1)
     s = sessions.Session(f, network_host="127.0.0.1")
