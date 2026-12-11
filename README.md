@@ -12,7 +12,7 @@ session window shows) and pins one labt version; the translator's installer bund
 
 **Status** (2026.12.09.26): every module of the plan is built and tested on Linux, macOS and Windows. **dsxt runs on
 labt** and releases its own labt-client (dsxt 2026.12.09.23, pinning labt .26; its facility tests at the DSX L1-L4,
-L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTING_LABT.md](ADOPTING_LABT.md). A new instrument starts from the translator template ([template/README.md](template/README.md)). The design, the decisions and the record: [planning.md](planning.md).
+L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTING_LABT.md](docs/archive/ADOPTING_LABT.md). A new instrument starts from the translator template ([template/README.md](template/README.md)). The design, the decisions and the record: [planning.md](planning.md).
 
 | Module | What |
 |---|---|
@@ -55,7 +55,7 @@ instrument carries its tools by name from the start and refuses another instrume
 **Each translator releases its own instrument's client** (labt .26), built from its own repository by labt's builder
 and labt's reusable workflow (`.github/workflows/client.yml`): its tool list (`client_tools/<tool>.json`) and its
 setup script stay in the translator; labt keeps nothing of any instrument. A new translator built on labt has its
-client with its first tag. [ADOPTING_LABT.md](ADOPTING_LABT.md), section 10. dsxt, phnt and ls6t do.
+client with its first tag. [ADOPTING_LABT.md](docs/archive/ADOPTING_LABT.md), section 10. dsxt, phnt and ls6t do.
 
 ## Releases
 
