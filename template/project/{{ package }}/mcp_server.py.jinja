@@ -69,10 +69,11 @@ def wait_cap(limit: float) -> float:
 
 
 @tool
-def study_format() -> dict:
+def study_format(kind: str = "") -> dict:
     """The study format (the kinds, their keys and an example of each), this account's limits, which kinds need a
-    person's go-ahead, and {{ tool }}'s status. Read it first."""
-    return api.study_format()
+    person's go-ahead, and {{ tool }}'s status. Optional kind (e.g. 'wait' or 'wait,move') returns only those
+    kinds. Read it first."""
+    return api.study_format(kind=kind or None)
 
 
 @tool

@@ -11,7 +11,7 @@ from lab_translator.facility import current_user
 from lab_translator.lock import InstrumentLock
 from lab_translator.requests import RequestStore
 
-from . import __version__, config, instrument as I, profile, runner, studies as S
+from . import __version__, config, instrument as I, profile, studies as S
 
 STORE = RequestStore(config.out_dir, tool="{{ tool }}", version=__version__)
 
@@ -33,10 +33,13 @@ def status() -> dict:
             "facility": _fac().status()}
 
 
-def study_format() -> dict:
-    prof = _fac().for_request({})["profile"]                # a facility user's: the account's limits
-    return {"format": S.FORMAT, "limits": prof["limits"], "go_ahead_kinds": list(S.GO_AHEAD_KINDS),
-            "status": status()}
+def study_format(kind: str | None = None) -> dict:
+    fr = _fac().for_request({})                             # a facility user's: the account's limits & allowed kinds
+    prof = fr["profile"]
+    allowed = (fr.get("effective") or {}).get("kinds") if fr.get("mode") == "user" else None
+    go_ahead = [k for k in S.GO_AHEAD_KINDS if allowed is None or k in allowed]
+    return {"format": S.describe(kind=kind, allowed_kinds=allowed), "limits": prof["limits"],
+            "go_ahead_kinds": go_ahead, "status": status()}
 
 
 def instrument() -> dict:
@@ -107,6 +110,7 @@ def run_studies(studies, wait_s: float = 40, by: str = "chat", inline: bool = Fa
     req_id = R.request(f)["id"]
     if s is not None:
         s.note_request(req_id)
+    from . import runner
     if inline:          # tests: the runner in a thread of this process
         threading.Thread(target=runner.run, args=(f,), daemon=True).start()
         how = "in this process (inline)"
@@ -134,7 +138,8 @@ def study_status(request: str, wait_s: float = 0) -> dict:
         if st.get("state") in R.FINISHED or q or time.time() >= end:
             break
         time.sleep(0.2)
-    out = {"ok": True, "request": R.request(f)["id"], **{k: st.get(k) for k in (
+    rq = R.request(f)
+    out = {"ok": True, "request": rq["id"], **{k: st.get(k) for k in (
         "state", "stage", "study", "study_index", "studies", "error")}}
     if st.get("state") not in R.FINISHED and st.get("state") != "queued" and not R.runner_alive(f):
         out["warning"] = "the runner stopped answering (no heartbeat): it may have ended without writing its end"
@@ -142,7 +147,7 @@ def study_status(request: str, wait_s: float = 0) -> dict:
         out["awaiting_confirmation"] = {"question_id": q["id"], "question": q["text"], "answer_in": _answer_in(f)}
     if st.get("state") in R.FINISHED:
         out.update({k: st.get(k) for k in ("restored", "go_ahead", "stopped_from", "seconds")})
-        out["results"] = {n: R.result(f, n) for n in R.request(f).get("order", []) if R.result(f, n)}
+        out["results"] = {n: res for n in rq.get("order", []) if (res := R.result(f, n))}
     return out
 
 

@@ -1,9 +1,15 @@
 [
  {
   "name": "study_format",
-  "description": "The study format (the kinds, their keys and an example of each), this account's limits, which kinds need a\nperson's go-ahead, and {{ tool }}'s status. Read it first.",
+  "description": "The study format (the kinds, their keys and an example of each), this account's limits, which kinds need a\nperson's go-ahead, and {{ tool }}'s status. Optional kind (e.g. 'wait' or 'wait,move') returns only those\nkinds. Read it first.",
   "inputSchema": {
-   "properties": {},
+   "properties": {
+    "kind": {
+     "default": "",
+     "title": "Kind",
+     "type": "string"
+    }
+   },
    "title": "study_formatArguments",
    "type": "object"
   }

@@ -24,7 +24,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, api, config, profile, runner
+from . import __version__
 
 
 def _out(obj, ok: bool | None = None) -> int:
@@ -68,6 +68,7 @@ def cmd_session(a):
 
 
 def cmd_profile(a):
+    from . import profile
     if a.action == "set":
         if not (a.key and a.value is not None):
             return _out({"ok": False, "errors": ["{{ tool }} profile set KEY VALUE"]})
@@ -76,6 +77,7 @@ def cmd_profile(a):
 
 
 def cmd_run_request(a):
+    from . import runner
     st = runner.run(Path(a.folder))
     return 0 if st.get("state") == "finished" else 1
 
@@ -119,10 +121,22 @@ def main(argv=None) -> int:
     p.add_argument("folder")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "settings":
+            from . import config
+            return _out(config.settings())
+        if a.cmd == "profile":
+            return cmd_profile(a)
+        if a.cmd == "session":
+            return cmd_session(a)
+        if a.cmd == "admin":
+            return cmd_admin(a)
+        if a.cmd == "admin-feed":
+            return cmd_admin_feed(a)
+        if a.cmd == "run-request":
+            return cmd_run_request(a)
+        from . import api
         if a.cmd == "status":
             return _out(api.status())
-        if a.cmd == "settings":
-            return _out(config.settings())
         if a.cmd == "format":
             return _out(api.study_format())
         if a.cmd == "instrument":
@@ -139,16 +153,6 @@ def main(argv=None) -> int:
             return _out(api.confirm(a.request, a.answer, a.question, by="cli"))
         if a.cmd == "cancel":
             return _out(api.cancel(a.request, by="the command line"))
-        if a.cmd == "profile":
-            return cmd_profile(a)
-        if a.cmd == "session":
-            return cmd_session(a)
-        if a.cmd == "admin":
-            return cmd_admin(a)
-        if a.cmd == "admin-feed":
-            return cmd_admin_feed(a)
-        if a.cmd == "run-request":
-            return cmd_run_request(a)
     except (OSError, ValueError) as ex:
         return _out({"ok": False, "errors": [f"{type(ex).__name__}: {ex}"]})
     return 2

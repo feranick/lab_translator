@@ -7,6 +7,8 @@ fix.
 """
 from __future__ import annotations
 
+import re
+
 KINDS = ("wait", "move")
 DEFAULT_KINDS = ("wait",)                   # what a facility user may run until an admin allows more
 GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at the PC (or in the chat if allowed)
@@ -20,6 +22,24 @@ FORMAT = {
     },
     "conventions": "A request is {name: study}; studies run in their order. Units: s, mm.",
 }
+
+
+def describe(kind: str | None = None, allowed_kinds=None) -> dict:
+    """FORMAT filtered by facility policy (`allowed_kinds`) and optional `kind` (single or comma-separated)."""
+    all_kinds = FORMAT["kinds"]
+    avail = [k for k in all_kinds if allowed_kinds is None or k in allowed_kinds]
+    extra: dict = {}
+    if kind:
+        req = [x.strip() for x in re.split(r"[,\s]+", str(kind)) if x.strip()]
+        picked = [k for k in req if k in avail]
+        unknown = [k for k in req if k not in avail]
+        kinds_out = {k: all_kinds[k] for k in picked}
+        extra["all_kinds"] = avail
+        if unknown:
+            extra["unknown_kinds"] = unknown
+    else:
+        kinds_out = {k: all_kinds[k] for k in avail}
+    return {"kinds": kinds_out, **extra, "conventions": FORMAT["conventions"]}
 
 
 def estimate_s(study: dict) -> float:

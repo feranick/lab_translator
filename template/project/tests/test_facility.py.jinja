@@ -40,6 +40,7 @@ def test_a_user_runs_what_the_admin_allows(facility, monkeypatch):
     pol, _ = FAC.load_policy()
     pol["users"][current_user()] = {"allowed": True}
     _as_admin(monkeypatch, pol, "test: allowed")
+    assert list(api.study_format()["format"]["kinds"]) == ["wait"]            # policy-filtered kinds
     assert api.validate_request({"w": {"kind": "wait", "seconds": 1}})["ok"]
     r = api.validate_request({"m": {"kind": "move", "to_mm": 1}})           # not among the default kinds
     assert not r["ok"] and "not allowed" in " ".join(r["errors"]) and "admin" in " ".join(r["errors"])
