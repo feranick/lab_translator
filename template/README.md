@@ -3,10 +3,12 @@
 A new translator for a new instrument, on labt: the project's shape, wired to labt, running end to end on a simulated
 instrument. Its development is then about the instrument (`project/GUIDE.md`, which travels with every project).
 
+**To start a translator, follow [NEW_TRANSLATOR.md](../NEW_TRANSLATOR.md)** at labt's top level: from an empty
+repository to a release. Its first step copies it into the translator's repository. In short:
+
 ```
-pip install copier
 copier copy --vcs-ref <labt tag> https://github.com/feranick/lab_translator.git <folder>
-cd <folder> && python installer/labt.py install && pip install -e ".[mcp,test]" && pytest -q tests
+cd <folder> && python installer/labt.py install && python -m pip install -e ".[mcp,test]" && python -m pytest -q tests
 ```
 
 The questions (`copier.yml` at labt's root): the tool name, what people call the instrument, its own name, the

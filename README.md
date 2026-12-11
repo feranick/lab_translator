@@ -12,7 +12,7 @@ session window shows) and pins one labt version; the translator's installer bund
 
 **Status** (2026.12.09.26): every module of the plan is built and tested on Linux, macOS and Windows. **dsxt runs on
 labt** and releases its own labt-client (dsxt 2026.12.09.23, pinning labt .26; its facility tests at the DSX L1-L4,
-L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTING_LABT.md](docs/archive/ADOPTING_LABT.md). A new instrument starts from the translator template ([template/README.md](template/README.md)). The design, the decisions and the record: [planning.md](planning.md).
+L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTING_LABT.md](docs/archive/ADOPTING_LABT.md). **A new instrument: follow [NEW_TRANSLATOR.md](NEW_TRANSLATOR.md)**, from an empty repository to a release; it starts from the translator template ([template/README.md](template/README.md)). The design, the decisions and the record: [planning.md](planning.md).
 
 | Module | What |
 |---|---|
@@ -32,7 +32,7 @@ L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTI
 | `goahead` | a person's go-ahead in the request's folder: the numbered question, its answer from the window, the panel, the command line or the chat (when allowed; on a facility PC its own account's only), STOP and the time limit |
 | `procs` | processes by pid and start time (`record_alive`); `spawn_detached`, the runner in its own process |
 | `winsetup` | the Windows setup's shared steps: its log, the imports checked, PATH (this account's or every account's), the exit code |
-| `template/` (the repository, not the package) | **a new translator for a new instrument** (labt 2026.12.10.8): a Copier template (`copier.yml` at the root) that generates the project's shape wired to labt and running end to end on a simulated instrument, with `GUIDE.md` for the instrument's part; `copier copy --vcs-ref <labt tag> https://github.com/feranick/lab_translator.git <folder>` ([template/README.md](template/README.md)) |
+| `template/` (the repository, not the package) | **a new translator for a new instrument** (labt 2026.12.10.8; the steps: [NEW_TRANSLATOR.md](NEW_TRANSLATOR.md)): a Copier template (`copier.yml` at the root) that generates the project's shape wired to labt and running end to end on a simulated instrument, with `GUIDE.md` for the instrument's part; `copier copy --vcs-ref <labt tag> https://github.com/feranick/lab_translator.git <folder>` ([template/README.md](template/README.md)) |
 | `codes` | one-time codes: 8 characters without look-alikes, 5 minutes, one use, 5 wrong tries; only the hash kept; in the process or in a file shared between processes |
 
 ## labt-client for facility users
