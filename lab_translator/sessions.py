@@ -252,6 +252,9 @@ class Files:
 
 
 # ---------------------------------------------------------------- the session
+REACH_RETRY_S = 10.0                    # the reach check again, while the instrument cannot be reached
+
+
 class Session:
     def __init__(self, fac: Facility, port: int | None = None, network_host: str | None = None, panel=None,
                  serve: bool = True):
@@ -317,23 +320,50 @@ class Session:
         else:
             self.fingerprint = tls.ensure_cert(fac.tls_dir(), t)["fingerprint"]
         self.reach = None
+        self._reach_now = threading.Event()
         self.code = self.codes.new()
         global _ACTIVE
         _ACTIVE = self
         self.write()
-        threading.Thread(target=self._check_reach, daemon=True).start()
+        self._reach_thread = threading.Thread(target=self._check_reach, daemon=True)
+        self._reach_thread.start()
+
+    def _reach_once(self) -> dict | None:
+        try:
+            r = self.inst.reach_check()
+        except Exception as e:  # noqa: BLE001
+            r = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        changed = r != self.reach
+        self.reach = r
+        if changed and not self.ended:
+            self.write()
+        return r
 
     def _check_reach(self):
         """Can this account reach the instrument? (phnt 2026-12-04: the instrument's software open in another
-        account would otherwise show only at the first request.) The window shows it; pair tells the chat."""
+        account would otherwise show only at the first request.) The window shows it; pair tells the chat. Checked
+        again every REACH_RETRY_S while it cannot, in this thread (never the window's), until it can or the session
+        ends: instront 2026-12-12, a facility window's red "cannot be reached" stayed after the window's own bridge
+        had started a moment later, and so would the instrument's software opened after the session."""
         if not self.inst.reach_check:
             return
-        try:
-            self.reach = self.inst.reach_check()
-        except Exception as e:  # noqa: BLE001
-            self.reach = {"ok": False, "error": f"{type(e).__name__}: {e}"}
-        if not self.ended:
-            self.write()
+        while not self.ended:
+            r = self._reach_once()
+            if r and r.get("ok"):
+                return
+            self._reach_now.wait(REACH_RETRY_S)
+            self._reach_now.clear()
+
+    def recheck_reach(self) -> None:
+        """Check again now (the window's own bridge just started): the checking thread wakes, or a new one starts
+        (and goes on checking while the instrument cannot be reached)."""
+        if not self.inst.reach_check or self.ended:
+            return
+        if self._reach_thread.is_alive():
+            self._reach_now.set()
+        else:
+            self._reach_thread = threading.Thread(target=self._check_reach, daemon=True)
+            self._reach_thread.start()
 
     # ---- who holds the instrument
     def holder(self) -> dict | None:
@@ -480,6 +510,7 @@ class Session:
             if self.ended:
                 return self.ended
             self.ended, self.ended_at = reason, time.time()
+            self._reach_now.set()                   # the reach check, if it waits, ends now
             self.token_hash, self.code = None, None
             self.codes.clear()
         if stop_request and self.inst.cancel:

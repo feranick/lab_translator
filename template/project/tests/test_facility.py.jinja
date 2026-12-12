@@ -98,3 +98,28 @@ def test_the_client_tool_list_is_current():
     """client_tools/{{ tool }}.json is what labt-client-{{ tool }} shows before pairing: regenerate it when the tools change
     (python -m lab_translator.build_client tools --instrument {{ package }}.facility:INSTRUMENT --out client_tools/{{ tool }}.json)."""
     assert build_client.stale_tools(TOOLS, INSTRUMENT) == []
+
+
+def test_the_window_s_bridge_clears_the_reach_warning(facility, monkeypatch):
+    """instront 2026-12-12: the session's reach check ran before the window's own bridge served, and its "cannot be
+    reached (the bridge has never run ...)" stayed. Here the reach check depends on the bridge, as a translator's
+    whose software answers only through it."""
+    import time
+    from lab_translator.bridge import Client
+    from {{ package }} import facility_session
+
+    def through_the_bridge():
+        ok, why = Client("{{ tool }}", config.bridge_dir()).alive()
+        return {"ok": True} if ok else {"ok": False, "error": why, "note": "{{ title }} cannot be reached"}
+    monkeypatch.setattr(INSTRUMENT, "reach_check", through_the_bridge)
+    s = facility_session.make_session(serve=False)
+    try:
+        assert facility_session.HOSTED.get("host") is not None
+        for _ in range(200):
+            if s.reach and s.reach.get("ok"):
+                break
+            time.sleep(0.02)
+        assert s.reach == {"ok": True}                    # at once: no wait for labt's next check
+    finally:
+        s.end("test")
+        facility_session.end_hosted()

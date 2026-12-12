@@ -282,3 +282,55 @@ def test_a_foreign_host_and_get_mcp(session):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, context=ctx, timeout=10)
     assert e.value.code == 405
+
+
+def test_the_reach_check_is_done_again_until_the_instrument_answers(fac, inst, wired, monkeypatch):
+    """instront 2026-12-12: a facility window's red "cannot be reached" was checked once, before the window's own
+    bridge started, and stayed. It is checked again while it fails (every REACH_RETRY_S), and at once on
+    recheck_reach() (the window's bridge just started); once it answers, the warning is gone."""
+    reachable = {"now": False, "n": 0}
+
+    def check():
+        reachable["n"] += 1
+        return {"ok": True} if reachable["now"] else {"ok": False, "error": "the bridge has never run"}
+    inst.reach_check = check
+    monkeypatch.setattr(sessions, "REACH_RETRY_S", 0.2)
+    s = sessions.Session(fac, serve=False)
+    try:
+        for _ in range(100):
+            if s.reach is not None:
+                break
+            time.sleep(0.02)
+        assert s.reach == {"ok": False, "error": "the bridge has never run"}
+        time.sleep(0.5)
+        assert reachable["n"] >= 2                                    # tried again while it fails
+        reachable["now"] = True
+        for _ in range(100):
+            if s.reach.get("ok"):
+                break
+            time.sleep(0.02)
+        for _ in range(100):                                          # the record follows
+            if store.read_json(s.files.session_path()).get("instrument_reached") == {"ok": True}:
+                break
+            time.sleep(0.02)
+        assert s.reach == {"ok": True} and store.read_json(s.files.session_path())["instrument_reached"] == {"ok": True}
+        n = reachable["n"]
+        time.sleep(0.5)
+        assert reachable["n"] == n                                    # answered: no more checks
+        monkeypatch.setattr(sessions, "REACH_RETRY_S", 60)
+        reachable["now"] = False
+        s.recheck_reach()                                             # at once, and again while it fails
+        for _ in range(100):
+            if not s.reach.get("ok"):
+                break
+            time.sleep(0.02)
+        assert not s.reach["ok"]
+        reachable["now"] = True
+        s.recheck_reach()
+        for _ in range(100):
+            if s.reach.get("ok"):
+                break
+            time.sleep(0.02)
+        assert s.reach["ok"]                                          # no 60 s wait: woken
+    finally:
+        s.end("test")
