@@ -11,7 +11,8 @@ from lab_translator.facility import current_user
 from lab_translator.lock import InstrumentLock
 from lab_translator.requests import RequestStore
 
-from . import __version__, config, instrument as I, profile, studies as S
+from . import __version__, config, profile, studies as S          # never instrument here: imported where used,
+#                                         so {{ tool }}-mcp and the session window start light (ftirt .7, instront)
 
 STORE = RequestStore(config.out_dir, tool="{{ tool }}", version=__version__)
 
@@ -46,6 +47,7 @@ def study_format(kind: str | None = None) -> dict:
 
 def instrument() -> dict:
     try:
+        from . import instrument as I
         inst = I.connect()
         st, dialogs = inst.status(), inst.dialogs()
     except Exception as ex:  # noqa: BLE001

@@ -60,7 +60,7 @@ author:
 labt_version:
   type: str
   help: "The labt tag it pins (pyproject, the release workflow's client.yml@)"
-  default: "2026.12.12.4"
+  default: "2026.12.12.5"
 
 version:
   type: str

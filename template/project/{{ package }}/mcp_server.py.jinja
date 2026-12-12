@@ -40,6 +40,9 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
   and settings are not known to {{ tool }}: anything you add is your suggestion, said as such, never as an instruction.
 - left_changed in a result: what still differs on {{ title }} from before the request (the software's own stop may
   change more than {{ tool }} set): tell the person, word for word.
+- compacted in an answer: those lists are evenly spaced items of longer ones (shown of how many, the first and the
+  last among them), the full data in the request's results on the instrument PC: never present them as every value,
+  nor compute a result from them as if complete.
 
 The go-ahead: some kinds need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
@@ -71,6 +74,14 @@ def _errors_said(fn):
 
 def tool(fn):
     return server.tool()(_errors_said(fn))
+
+
+def _compacted(out: dict) -> dict:
+    """Long lists (a spectrum, a curve, a list of images) cut to evenly spaced items, said in `compacted` (labt's
+    compact: instront kept 30 readings); the full data stays in the request's folder and in the CLI's answer."""
+    from lab_translator import compact
+    f = api.STORE.find(out.get("request")) if isinstance(out, dict) and out.get("request") else None
+    return compact.answer(out, full_in=str(f) if f else None)
 
 
 def wait_cap(limit: float) -> float:
@@ -106,14 +117,14 @@ def run_studies(studies: dict, order: list[str] | None = None, wait_s: float = 4
     request id and its progress (or awaiting_confirmation, or the refusal with every error). order: the names in the
     order they run; give it whenever the order matters: the names may reach {{ tool }} sorted alphabetically, and
     without order they run as they arrive."""
-    return api.run_studies(studies, wait_s=min(float(wait_s), wait_cap(45)), by="chat", order=order)
+    return _compacted(api.run_studies(studies, wait_s=min(float(wait_s), wait_cap(45)), by="chat", order=order))
 
 
 @tool
 def study_status(request: str, wait_s: float = 40) -> dict:
     """Progress (state, stage, study i of n) or, once it ended, each study's result and what was put back.
     awaiting_confirmation when the go-ahead waits. Waits up to wait_s (<= 50) for a change."""
-    return api.study_status(request, wait_s=min(float(wait_s), wait_cap(50)))
+    return _compacted(api.study_status(request, wait_s=min(float(wait_s), wait_cap(50))))
 
 
 @tool

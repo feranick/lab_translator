@@ -229,6 +229,8 @@ labt's white paper (`docs/archive/ADOPTING_LABT.md`, section 7) lists each with 
 | the software's own stop changing more than the translator set (ftirt: OMNIC's Collect window left open; the range left at 5500) | the runner compares `snapshot()` before and after and reports `left_changed`; put back what can be set |
 | a modal dialog of the software taking the next command (ftirt: "Smart Accessory Change", Experiment Setup) | `Instrument.dialogs()`: the runner and the bridge refuse to change anything while one is open |
 | the session window's values frozen during a request, looking live (instront C3) | labt's watcher reads while idle; a verb publishes what it read (`ctx.publish`); otherwise the window says "as of" |
+| `{{ tool }}-mcp` slow to start over SSH (each time the Claude app starts it), even timing out: numpy or an SDK imported at the top of `api.py` (ftirt .7, instront) | import `instrument` and its libraries only inside the functions that use them; `tests/test_guards.py` checks the MCP server, API, session window and facility start without them |
+| a spectrum, a curve or a list of images filling the chat's context | `mcp_server._compacted` (labt's `compact`): at most 30 evenly spaced items per list, said in `compacted`, the full data in the request's results; the CLI answers whole |
 
 ## 10. Keeping up
 

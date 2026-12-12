@@ -22,7 +22,8 @@ from lab_translator import requests as R
 from lab_translator.lifecycle import Lifecycle
 from lab_translator.lock import InstrumentLock
 
-from . import config, instrument, profile, studies as S
+from . import config, profile, studies as S       # instrument: imported in run() (the MCP server and the session
+#                                                  import this module for LIFE: they must start without it)
 
 LIFE = Lifecycle("{{ tool }}")
 HEARTBEAT_S = 5.0
@@ -56,6 +57,7 @@ def _heartbeat(f: Path, done: threading.Event) -> None:
 
 def run(folder) -> dict:
     """Runs the request in `folder` to its end; returns its final state."""
+    from . import instrument
     f = Path(folder)
     req, studies = R.request(f), R.studies(f)
     order = req.get("order") or list(studies)

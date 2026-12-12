@@ -212,3 +212,33 @@ def test_close_after_reaches_the_facility_window(monkeypatch):
         minimized=minimized, close_after=close_after) or 0)
     assert session.main(minimized=True, close_after=3) == 0 and got == {"minimized": True, "close_after": 3}
     assert "close_after" in __import__("inspect").signature(sessionui.main).parameters
+
+
+def test_the_mcp_server_starts_without_the_instrument_s_libraries():
+    """ftirt .7, instront: {{ tool }}-mcp starts over SSH each time the Claude app does; every heavy import (numpy, an
+    SDK) delays the tools and can time out. The MCP server, the API, the session window and the facility load no
+    instrument module."""
+    import subprocess
+    import sys
+    code = ("import sys; import {{ package }}.mcp_server, {{ package }}.api, {{ package }}.session, "
+            "{{ package }}.facility, {{ package }}.runner, {{ package }}.cli; "
+            "print(sorted(m for m in ('{{ package }}.instrument', 'numpy', 'scipy') if m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "[]", out.stdout
+
+
+def test_long_lists_reach_the_chat_compacted(monkeypatch):
+    """instront: at most 30 readings in an answer; the full data in the request's results."""
+    from {{ package }} import mcp_server, runner
+
+    def series(inst, study, stopped):
+        return {"readings": [float(i) for i in range(500)], "unit": "mm"}
+    monkeypatch.setitem(runner.KIND_RUNNERS, "wait", series)
+    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+    until(ended(r["request"]))
+    out = mcp_server._compacted(api.study_status(r["request"]))
+    assert len(out["results"]["w"]["readings"]) == 30 and out["results"]["w"]["readings"][-1] == 499.0
+    assert out["compacted"] == {"results.w.readings": {"shown": 30, "of": 500}}
+    assert "result.json" in out["compacted_note"]
+    assert len(api.study_status(r["request"])["results"]["w"]["readings"]) == 500       # the CLI's: whole

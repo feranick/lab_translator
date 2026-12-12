@@ -232,7 +232,7 @@ short:
 
 | File | What to do |
 |---|---|
-| `<package>/instrument.py` | the few verbs the translator needs (status, the measurements, the moves, STOP, put the set-up back), each reading back what it did; `snapshot()` (everything readable: diagnostics, the probe, and the runner's before/after comparison), `dialogs()` (the software's open dialogs), `VOLATILE` (what changes by itself); `local()` and `connect()`. Keep `Simulated` in step: the probe's own values |
+| `<package>/instrument.py` | the few verbs the translator needs (status, the measurements, the moves, STOP, put the set-up back), each reading back what it did; `snapshot()` (everything readable: diagnostics, the probe, and the runner's before/after comparison), `dialogs()` (the software's open dialogs), `VOLATILE` (what changes by itself); `local()` and `connect()`. Keep `Simulated` in step: the probe's own values. Import it (and numpy, the SDK) only inside the functions that use it: `<tool>-mcp` starts over SSH each time the Claude app does |
 | `<package>/studies.py` | the study kinds a person will ask for, replacing `wait` and `move`: their keys and units, an example each, a check per key that says the fix, a time estimate; which kinds need the go-ahead, and its question. **Read-only kinds first** (step 10); keep `diagnostics` (the admin's, read only) |
 | `<package>/runner.py` | one function per kind in `KIND_RUNNERS` |
 | `<package>/profile.py` | the instrument's own limits (a person who knows the instrument sets them: `reviewed: true`) |
