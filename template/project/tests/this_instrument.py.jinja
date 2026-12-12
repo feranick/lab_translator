@@ -1,0 +1,58 @@
+"""What the template's tests need to know about this instrument: studies of its own kinds, and how its simulator is set.
+
+labt's `copier update` never overwrites this file (copier.yml: _skip_if_exists), so the template's tests (test_guards,
+test_requests, test_session, test_facility, test_bridge) take their kinds from here and come through each update with
+no conflict (instront 2026-12-12: its own kinds written into test_guards.py conflicted at every update). Change it when
+the kinds or the simulator change. Set a name to None where the instrument has nothing like it: the tests that need it
+skip, naming it.
+"""
+from lab_translator import store
+
+from {{ package }} import config
+
+
+def lasting(seconds: float) -> dict:
+    """A study that takes about `seconds`, needs no go-ahead, sets nothing, and ends within a second of a STOP."""
+    return {"kind": "wait", "seconds": seconds}
+
+
+QUICK = lasting(0.1)                    # ends at once; its kind is among studies.DEFAULT_KINDS
+
+# A study that needs the go-ahead (its kind in studies.GO_AHEAD_KINDS, not in DEFAULT_KINDS) and sets something that
+# the runner puts back afterwards: the key in its result and in `restored`, the value it sets, the value put back.
+GO_AHEAD = {"kind": "move", "to_mm": 1.5}
+GO_AHEAD_ASKS = "1.5 mm"                # in the go-ahead's question
+SETS = ("position_mm", 1.5, 0.0)
+
+# Studies of its kinds refused, each with a part of what the refusal says (an unknown kind is tested anyway).
+INVALID = [({"kind": "wait", "seconds": 0}, "seconds"),
+           ({"kind": "move", "to_mm": 99}, "to_mm 99 is beyond"),
+           ({"kind": "wait", "seconds": 1, "speed": 2}, "unknown keys speed")]
+
+# Every number a chat can send, as (a study, its field): NaN and Infinity must be refused in each.
+NUMBERS = [(QUICK, "seconds"), (GO_AHEAD, "to_mm")]
+
+# A limit set both by the profile (limits.<name>) and by the facility admin (a user's limits): a study within it, one
+# beyond it (but within the profile's default), and a part of the refusal.
+LIMIT = {"name": "move_max_mm", "value": 1, "within": {"kind": "move", "to_mm": 1},
+         "beyond": {"kind": "move", "to_mm": 2}, "says": "1 mm"}
+
+# The simulator (instrument.Simulated).
+READING = ("position_mm", 0.25)         # a value status() and snapshot() report, as sim() sets it
+# sim() settings under which a STOP changes something the runner never set (ftirt: OMNIC's stop left its Collect
+# window open), and the left_changed the request then reports.
+STOP_LEAVES = ({"sim_stop_leaves": {"collect_window": "open"}, "collect_window": "closed"},
+               {"collect_window": ["closed", "open"]})
+HEAVY = ("numpy", "scipy")              # modules {{ tool }}-mcp must start without (with {{ package }}.instrument)
+
+
+def sim(**state) -> None:
+    """Set the simulator: READING's key, STOP_LEAVES' settings, `dialogs` (below)."""
+    p = config.out_dir() / "sim_instrument.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    store.write_json(p, {**(store.read_json(p) or {}), **state})
+
+
+def dialogs(*titles: str) -> None:
+    """The software's open modal dialogs, by their titles; none: closed."""
+    sim(dialogs=list(titles))

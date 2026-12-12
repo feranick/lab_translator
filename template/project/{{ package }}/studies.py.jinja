@@ -19,6 +19,11 @@ ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read 
 KINDS = ("wait", "move") + ADMIN_KINDS
 DEFAULT_KINDS = ("wait",)                   # what a facility user may run until an admin allows more
 GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at the PC (or in the chat if allowed)
+# What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
+# (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
+# lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
+WHOLE_IN_CHAT: tuple = ()
+CUT_IN_CHAT = "all"
 
 FORMAT = {
     "kinds": {

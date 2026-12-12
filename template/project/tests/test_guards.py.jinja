@@ -1,13 +1,18 @@
 """The guards every translator gets (labt 2026.12.12.4, from ftirt's and instront's notes): the studies' order, the
 admin's read-only diagnostics, the software's dialogs, what a request left changed (a STOP's side effects), the
-probe, and the bridge's verbs reading the instrument directly."""
+probe, and the bridge's verbs reading the instrument directly.
+
+The studies and the simulator's settings are the project's, in tests/this_instrument.py (labt 2026.12.12.6): this file
+is labt's, and comes through each `copier update` with no conflict."""
 import json
 
-from lab_translator import store
-
+import this_instrument as I
 from {{ package }} import api, bridge, cli, config, instrument, session
 from {{ package }}.facility import FAC
-from conftest import until
+from conftest import needs, until
+
+QUICK_KIND = I.QUICK["kind"]
+READ_KEY, READ_VALUE = I.READING
 
 
 def ended(req):
@@ -15,15 +20,9 @@ def ended(req):
         api.study_status(req))
 
 
-def sim(**state):
-    p = config.out_dir() / "sim_instrument.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    store.write_json(p, {**(store.read_json(p) or {}), **state})
-
-
 def test_order_runs_the_names_as_given_not_as_they_arrive():
     """ftirt 2026-12-11: {F2_diag_at_gain2, F2_gain1, F2_diag_after} reached it sorted, and ran so."""
-    studies = {"a_last": {"kind": "wait", "seconds": 0.1}, "b_first": {"kind": "wait", "seconds": 0.1}}
+    studies = {"a_last": I.QUICK, "b_first": I.QUICK}
     v = api.validate_request(studies, order=["b_first", "a_last"])
     assert v["ok"] and v["order"] == ["b_first", "a_last"]
     bad = api.validate_request(studies, order=["b_first", "b_first", "z"])
@@ -35,12 +34,13 @@ def test_order_runs_the_names_as_given_not_as_they_arrive():
 
 
 def test_diagnostics_is_the_admin_s_and_reads_everything():
-    sim(position_mm=0.5, dialogs=["Experiment Setup"])
+    I.sim(**{READ_KEY: READ_VALUE})
+    I.dialogs("Experiment Setup")
     r = api.run_studies({"d": {"kind": "diagnostics"}}, wait_s=0, inline=True)
     st = until(ended(r["request"]))                     # read only: it runs while a dialog is open
     assert st["state"] == "finished"
     res = st["results"]["d"]
-    assert res["snapshot"]["position_mm"] == 0.5 and res["dialogs"] == ["Experiment Setup"]
+    assert res["snapshot"][READ_KEY] == READ_VALUE and res["dialogs"] == ["Experiment Setup"]
     assert "diagnostics" in api.study_format()["format"]["kinds"]          # single mode: the person is the admin
     assert not api.validate_request({"d": {"kind": "diagnostics", "x": 1}})["ok"]
 
@@ -50,7 +50,7 @@ def test_a_facility_user_never_gets_diagnostics(env, monkeypatch):
     FAC.init()
     FAC.clear_cache()
     pol, _ = FAC.load_policy()
-    pol["users"][current_user()] = {"allowed": True, "kinds": ["wait", "diagnostics"]}
+    pol["users"][current_user()] = {"allowed": True, "kinds": [QUICK_KIND, "diagnostics"]}
     FAC.save_policy(pol, "test: diagnostics listed for a user")
     monkeypatch.setenv("{{ prefix }}_ACCESS", "user")
     FAC.clear_cache()
@@ -61,9 +61,9 @@ def test_a_facility_user_never_gets_diagnostics(env, monkeypatch):
 
 def test_a_dialog_of_the_software_refuses_a_request_and_shows():
     """ftirt: "Smart Accessory Change" at every OMNIC start; a command sent then could go into it."""
-    sim(dialogs=["Smart Accessory Change"])
+    I.dialogs("Smart Accessory Change")
     assert "'Smart Accessory Change'" in api.instrument()["warnings"][0]
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     st = until(ended(r["request"]))
     assert st["state"] == "refused" and "'Smart Accessory Change'" in st["error"] and "close it" in st["error"]
     h = bridge.host()
@@ -73,41 +73,41 @@ def test_a_dialog_of_the_software_refuses_a_request_and_shows():
         assert rows[1] == ["{{ software }} shows", "'Smart Accessory Change': close it to go on"]
     finally:
         h.end_when_free()
-    sim(dialogs=[])
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+    I.dialogs()
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     assert until(ended(r["request"]))["state"] == "finished"
 
 
-def test_what_a_stop_left_changed_is_reported(chat_answers):
+def test_what_a_stop_left_changed_is_reported():
     """ftirt C6: OMNIC's own stop left its Collect window open (the next spectrum went into it); the runner put back
     what it set and never looked further. Now the whole state is read again and compared with before."""
-    sim(sim_stop_leaves={"collect_window": "open"}, collect_window="closed")
-    r = api.run_studies({"m": {"kind": "move", "to_mm": 1.5}}, wait_s=0, inline=True)
-    q = until(lambda: api.study_status(r["request"]).get("awaiting_confirmation"))
-    api.confirm(r["request"], "yes", q["question_id"])
-    until(lambda: (store.read_json(config.out_dir() / "sim_instrument.json") or {}).get("position_mm"))
+    needs("STOP_LEAVES")
+    settings, left = I.STOP_LEAVES
+    I.sim(**settings)
+    r = api.run_studies({"long": I.lasting(30)}, wait_s=0, inline=True)
+    until(lambda: api.study_status(r["request"]).get("study") == "long")      # under way: its STOP is the software's
     api.cancel(r["request"])
     st = until(ended(r["request"]))
-    assert st["state"] == "stopped" and st["restored"]["position_mm"] == 0.0       # what the runner set: put back
-    assert st["left_changed"] == {"collect_window": ["closed", "open"]}           # what the software's stop did
-    assert "collect_window 'closed' -> 'open'" in st["warning"]
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+    assert st["state"] == "stopped" and st.get("left_changed") == left, st                # what the software's stop did
+    key, (was, now) = next(iter(left.items()))
+    assert f"{key} {was!r} -> {now!r}" in st["warning"]
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     assert "left_changed" not in until(ended(r["request"]))                       # nothing changed: nothing said
 
 
 def test_the_probe_goes_through_the_bridge_and_refuses_beside_it(capsys):
     """instront: Bluehill's API takes one client at a time; a probe started beside the bridge timed out."""
-    sim(position_mm=0.25)
+    I.sim(**{READ_KEY: READ_VALUE})
     assert cli.main(["probe"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["through"] == "this process" and out["snapshot"]["position_mm"] == 0.25
+    assert out["through"] == "this process" and out["snapshot"][READ_KEY] == READ_VALUE
     h = bridge.host()
     assert h.start(poll=0.02)
     try:
         until(lambda: bridge.Link().heartbeat()["alive"])
         assert cli.main(["probe"]) == 0
         out = json.loads(capsys.readouterr().out)
-        assert out["through"].startswith("the bridge") and out["snapshot"]["position_mm"] == 0.25
+        assert out["through"].startswith("the bridge") and out["snapshot"][READ_KEY] == READ_VALUE
         assert cli.main(["probe", "--direct"]) == 1
         assert "one client at a time" in json.loads(capsys.readouterr().out)["errors"][0]
     finally:
@@ -131,7 +131,7 @@ def test_the_bridge_s_verbs_never_call_the_bridge(monkeypatch):
 
 def test_the_request_line_says_running_once():
     p = session.Panel()
-    r = api.run_studies({"long": {"kind": "wait", "seconds": 30}}, wait_s=0, inline=True)
+    r = api.run_studies({"long": I.lasting(30)}, wait_s=0, inline=True)
     line = until(lambda: (lambda v: v.get("line") if v.get("can_stop") and "running" in (v.get("line") or "")
                           else None)(p.view()["request"]))
     assert "running, running" not in line
@@ -160,9 +160,11 @@ def test_the_window_shows_live_values_and_says_when_they_are_old():
 def test_nan_and_infinity_are_refused():
     """instront 2026.12.12.6, ftirt 2026.12.12.4: JSON from a chat can carry NaN, and every comparison with it is
     false, so `seconds < 0.1` and `> max` both let it through."""
-    for bad in (float("nan"), float("inf"), float("-inf")):
-        assert not api.validate_request({"w": {"kind": "wait", "seconds": bad}})["ok"]
-        assert not api.validate_request({"m": {"kind": "move", "to_mm": bad}})["ok"]
+    assert I.NUMBERS, "this_instrument.NUMBERS: every number a chat can send"
+    for study, field in I.NUMBERS:
+        assert api.validate_request({"s": study})["ok"], study
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            assert not api.validate_request({"s": {**study, field: bad}})["ok"], (field, bad)
 
 
 def test_a_failed_study_says_why_and_the_rest_say_not_started(monkeypatch, chat_answers):
@@ -171,10 +173,9 @@ def test_a_failed_study_says_why_and_the_rest_say_not_started(monkeypatch, chat_
 
     def broken(inst, study, stopped):
         raise RuntimeError("the software said no")
-    monkeypatch.setitem(runner.KIND_RUNNERS, "move", broken)
-    studies = {"a": {"kind": "wait", "seconds": 0.1}, "b": {"kind": "move", "to_mm": 1},
-               "c": {"kind": "wait", "seconds": 0.1}}
-    r = api.run_studies(studies, wait_s=0, inline=True)
+    needs("GO_AHEAD")
+    monkeypatch.setitem(runner.KIND_RUNNERS, I.GO_AHEAD["kind"], broken)
+    r = api.run_studies({"a": I.QUICK, "b": I.GO_AHEAD, "c": I.QUICK}, wait_s=0, inline=True, order=["a", "b", "c"])
     q = until(lambda: api.study_status(r["request"]).get("awaiting_confirmation"))
     api.confirm(r["request"], "yes", q["question_id"])
     st = until(ended(r["request"]))
@@ -184,9 +185,8 @@ def test_a_failed_study_says_why_and_the_rest_say_not_started(monkeypatch, chat_
 
 
 def test_a_refused_request_says_so_for_every_study():
-    sim(dialogs=["Experiment Setup"])
-    r = api.run_studies({"a": {"kind": "wait", "seconds": 0.1}, "b": {"kind": "wait", "seconds": 0.1}}, wait_s=0,
-                        inline=True)
+    I.dialogs("Experiment Setup")
+    r = api.run_studies({"a": I.QUICK, "b": I.QUICK}, wait_s=0, inline=True)
     st = until(ended(r["request"]))
     assert st["state"] == "refused" and all(v["skipped"].startswith("not started: ") for v in st["results"].values())
 
@@ -220,9 +220,10 @@ def test_the_mcp_server_starts_without_the_instrument_s_libraries():
     instrument module."""
     import subprocess
     import sys
+    heavy = ("{{ package }}.instrument",) + tuple(I.HEAVY or ())
     code = ("import sys; import {{ package }}.mcp_server, {{ package }}.api, {{ package }}.session, "
             "{{ package }}.facility, {{ package }}.runner, {{ package }}.cli; "
-            "print(sorted(m for m in ('{{ package }}.instrument', 'numpy', 'scipy') if m in sys.modules))")
+            f"print(sorted(m for m in {heavy!r} if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "[]", out.stdout
@@ -234,11 +235,26 @@ def test_long_lists_reach_the_chat_compacted(monkeypatch):
 
     def series(inst, study, stopped):
         return {"readings": [float(i) for i in range(500)], "unit": "mm"}
-    monkeypatch.setitem(runner.KIND_RUNNERS, "wait", series)
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+    monkeypatch.setitem(runner.KIND_RUNNERS, QUICK_KIND, series)
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     until(ended(r["request"]))
     out = mcp_server._compacted(api.study_status(r["request"]))
     assert len(out["results"]["w"]["readings"]) == 30 and out["results"]["w"]["readings"][-1] == 499.0
     assert out["compacted"] == {"results.w.readings": {"shown": 30, "of": 500}}
     assert "result.json" in out["compacted_note"]
     assert len(api.study_status(r["request"])["results"]["w"]["readings"]) == 500       # the CLI's: whole
+
+
+def test_tables_reach_the_chat_whole(monkeypatch):
+    """instront 2026.12.12: its results table was cut to 30 rows; it took its tables out before compact and back."""
+    from {{ package }} import mcp_server, runner, studies
+
+    def table(inst, study, stopped):
+        return {"table": [{"name": f"r{i}", "value": i} for i in range(40)], "readings": list(range(90))}
+    monkeypatch.setitem(runner.KIND_RUNNERS, QUICK_KIND, table)
+    monkeypatch.setattr(studies, "WHOLE_IN_CHAT", ("table",))
+    r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
+    until(ended(r["request"]))
+    out = mcp_server._compacted(api.study_status(r["request"]))
+    assert len(out["results"]["w"]["table"]) == 40
+    assert out["compacted"] == {"results.w.readings": {"shown": 30, "of": 90}}

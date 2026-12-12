@@ -94,11 +94,17 @@ class Simulated(Instrument):
     def dialogs(self) -> list:
         return list(self._state().get("dialogs") or [])
 
+    def _stopped(self, why: str):
+        leaves = self._state().get("sim_stop_leaves")
+        if leaves:                            # the software's own stop changing something else (a test sets it)
+            self._write(**leaves)
+        raise Stopped(why)
+
     def wait(self, seconds: float, stopped) -> dict:
         end = time.monotonic() + float(seconds)
         while time.monotonic() < end:
             if stopped():
-                raise Stopped("STOP while waiting")
+                self._stopped("STOP while waiting")
             time.sleep(min(0.1, max(0.0, end - time.monotonic())))
         return {"waited_s": float(seconds)}
 
@@ -107,10 +113,7 @@ class Simulated(Instrument):
         steps = 10
         for k in range(1, steps + 1):
             if stopped():
-                leaves = self._state().get("sim_stop_leaves")
-                if leaves:                    # the software's own stop changing something else (a test sets it)
-                    self._write(**leaves)
-                raise Stopped("STOP during the move")
+                self._stopped("STOP during the move")
             pos = start + (float(to_mm) - start) * k / steps
             self._write(position_mm=round(pos, 6))
             time.sleep(0.02)

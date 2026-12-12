@@ -4,6 +4,7 @@ import pytest
 
 from lab_translator.bridge import BridgeError
 
+import this_instrument as I
 from {{ package }} import bridge, cli, config
 from conftest import until
 
@@ -21,7 +22,7 @@ def test_ping_and_status_go_through_the_bridge(served):
     link = bridge.Link()
     r = link.call("ping", timeout_s=5)
     assert r["mode"] == "sim" and r["version"]
-    assert "position_mm" in link.call("status", timeout_s=5)          # Instrument.status(), read by the bridge
+    assert I.READING[0] in link.call("status", timeout_s=5)          # Instrument.status(), read by the bridge
     hb = link.heartbeat()
     assert hb["alive"] and hb["mode"] == "sim" and hb["instrument"]["reachable"] is True
     assert config.bridge_dir().name == "sim_bridge"

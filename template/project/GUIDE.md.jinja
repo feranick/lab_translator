@@ -148,6 +148,19 @@ are tried on the instrument with nothing able to move (instront). Keep `diagnost
 `snapshot()` reads and the software's open dialogs, never a facility user's. Every number checked finite (`_num`: a
 chat's JSON can carry NaN). Studies run in `order` (run_studies' list): a chat's names can arrive sorted (ftirt).
 
+**The template's tests take your kinds from `tests/this_instrument.py`**, which is yours: `copier update` never
+overwrites it, so `test_guards.py`, `test_requests.py`, `test_session.py`, `test_facility.py` and `test_bridge.py`
+stay labt's and update with no conflict (instront rewrote `test_guards.py` for its kinds, and it conflicted at every
+update). When the kinds change, change it: a quick study, one that lasts (STOP ends it), one that needs the go-ahead
+and what it sets, refusals, the numbers a chat can send, a limit, a value the simulator reports, what its STOP leaves
+changed, the modules `{{ tool }}-mcp` must start without. A name set to None skips the tests that need it, naming it.
+Your own kinds' tests go in files of your own.
+
+**What a chat gets whole.** Lists over 30 items reach the chat cut to 30 evenly spaced ones (labt's `compact`). A
+table is not a series: name its key in `studies.WHOLE_IN_CHAT` (`("table",)`, or a dotted path
+`("results.*.peaks",)`), or set `CUT_IN_CHAT = "series"` to cut only lists of numbers, of rows of numbers or of
+records of numbers (instront took its tables out before compacting and put them back).
+
 **The reporting rules** in `mcp_server.INSTRUCTIONS` (instront, from what chats did at the PC): values in the unit the
 software shows, a conversion only beside it; an error in the software's own words, its cause said to be unknown;
 how to operate the software only from {{ tool }}'s answers, anything else marked as the chat's suggestion. Keep them,
@@ -231,13 +244,16 @@ labt's white paper (`docs/archive/ADOPTING_LABT.md`, section 7) lists each with 
 | the session window's values frozen during a request, looking live (instront C3) | labt's watcher reads while idle; a verb publishes what it read (`ctx.publish`); otherwise the window says "as of" |
 | `{{ tool }}-mcp` slow to start over SSH (each time the Claude app starts it), even timing out: numpy or an SDK imported at the top of `api.py` (ftirt .7, instront) | import `instrument` and its libraries only inside the functions that use them; `tests/test_guards.py` checks the MCP server, API, session window and facility start without them |
 | a spectrum, a curve or a list of images filling the chat's context | `mcp_server._compacted` (labt's `compact`): at most 30 evenly spaced items per list, said in `compacted`, the full data in the request's results; the CLI answers whole |
+| a results table cut to 30 rows in the chat (instront) | `studies.WHOLE_IN_CHAT` names it (or `CUT_IN_CHAT = "series"`): section 6 |
+| the template's tests rewritten for the instrument's kinds, conflicting at every `copier update` (instront) | the kinds in `tests/this_instrument.py` (yours: never overwritten); the template's tests unchanged: section 6 |
 
 ## 10. Keeping up
 
 - **labt**: move the pin in `pyproject.toml` (the release's client job, `client.yml@client-v1`, builds that one);
   read labt's `CHANGELOG.md` for what changed.
 - **The template**: `copier update` (in this folder, committed first) brings the template's later changes, with your
-  answers kept (`.copier-answers.yml`); resolve the conflicts where you changed the same lines.
+  answers kept (`.copier-answers.yml`); resolve the conflicts where you changed the same lines. Keep labt's tests as
+  they come (your kinds are in `tests/this_instrument.py`, which an update never touches).
 - **The client's tool list**: when a tool's name, description or arguments change,
   `python -m lab_translator.build_client tools --instrument {{ package }}.facility:INSTRUMENT --out client_tools/{{ tool }}.json`
   (`tests/test_facility.py` fails until you do).

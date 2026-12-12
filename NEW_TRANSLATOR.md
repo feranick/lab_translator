@@ -93,7 +93,7 @@ kinds, `wait` and `move` (a `move` needs a person's go-ahead, as anything that m
 ```
 python installer/labt.py install          # the labt the project pins (labt is not on PyPI)
 python -m pip install -e ".[mcp,test]"
-python -m pytest -q tests                 # 30 passed (the NSIS test is skipped without makensis)
+python -m pytest -q tests                 # 49 passed (the NSIS test is skipped without makensis)
 ```
 
 Then by hand (on Windows: `set <PREFIX>_MODE=sim`):
@@ -233,8 +233,9 @@ short:
 | File | What to do |
 |---|---|
 | `<package>/instrument.py` | the few verbs the translator needs (status, the measurements, the moves, STOP, put the set-up back), each reading back what it did; `snapshot()` (everything readable: diagnostics, the probe, and the runner's before/after comparison), `dialogs()` (the software's open dialogs), `VOLATILE` (what changes by itself); `local()` and `connect()`. Keep `Simulated` in step: the probe's own values. Import it (and numpy, the SDK) only inside the functions that use it: `<tool>-mcp` starts over SSH each time the Claude app does |
-| `<package>/studies.py` | the study kinds a person will ask for, replacing `wait` and `move`: their keys and units, an example each, a check per key that says the fix, a time estimate; which kinds need the go-ahead, and its question. **Read-only kinds first** (step 10); keep `diagnostics` (the admin's, read only) |
+| `<package>/studies.py` | the study kinds a person will ask for, replacing `wait` and `move`: their keys and units, an example each, a check per key that says the fix, a time estimate; which kinds need the go-ahead, and its question. **Read-only kinds first** (step 10); keep `diagnostics` (the admin's, read only). `WHOLE_IN_CHAT`: the tables a chat gets whole (other lists over 30 items reach it cut to 30) |
 | `<package>/runner.py` | one function per kind in `KIND_RUNNERS` |
+| `tests/this_instrument.py` | the kinds and simulator settings the template's tests use (a quick study, a lasting one, one with the go-ahead, refusals, numbers, a limit, a reading, a STOP's side effect; None skips): yours, never overwritten by `copier update`, so the template's tests stay labt's and update without conflict |
 | `<package>/profile.py` | the instrument's own limits (a person who knows the instrument sets them: `reviewed: true`) |
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
 | `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it; keep the reporting rules (the software's units and words, a cause never guessed, nothing about the software it was not told) |
@@ -244,7 +245,8 @@ short:
 | `installer/`, `INSTALL.md` | what the installer does for this instrument (step 6) |
 | `.github/workflows/release.yml` | the client's title and keywords; the installer job's request on the simulator, with the instrument's kinds |
 
-- A test for every kind and every limit (a study over a limit is refused), on the simulator.
+- A test for every kind and every limit (a study over a limit is refused), on the simulator, in test files of your
+  own (the template's are labt's: they update with it).
 - When a tool's name, description or arguments change, regenerate the client's tool list (the tests say so):
   ```
   python -m lab_translator.build_client tools --instrument <package>.facility:INSTRUMENT --out client_tools/<tool>.json

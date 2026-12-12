@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+import this_instrument
 from {{ package }} import profile
 
 
@@ -22,6 +23,13 @@ def env(tmp_path, monkeypatch):
 @pytest.fixture()
 def chat_answers():
     profile.set_value("operator.chat_answers", True)
+
+
+def needs(*names):
+    """Skip unless tests/this_instrument.py sets each name (None: the instrument has nothing like it)."""
+    missing = [n for n in names if getattr(this_instrument, n, None) is None]
+    if missing:
+        pytest.skip(f"this_instrument.{', '.join(missing)}: None on this instrument")
 
 
 def until(f, timeout=20.0, every=0.05):

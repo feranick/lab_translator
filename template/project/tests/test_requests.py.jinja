@@ -4,8 +4,9 @@ from pathlib import Path
 
 from lab_translator.lock import InstrumentLock
 
+import this_instrument as I
 from {{ package }} import api, cli, config
-from conftest import until
+from conftest import needs, until
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "studies.json"
 
@@ -21,17 +22,18 @@ def asked(req):
 
 def test_validation_says_the_fix():
     assert api.validate_request(json.loads(EXAMPLES.read_text()))["ok"]
-    v = api.validate_request({"a": {"kind": "wait", "seconds": 0}, "b": {"kind": "move", "to_mm": 99},
-                              "c": {"kind": "jump"}, "d": {"kind": "wait", "seconds": 1, "speed": 2}})
+    bad = {f"s{i}": study for i, (study, _) in enumerate(I.INVALID)}
+    v = api.validate_request(bad)
     assert not v["ok"]
     text = " ".join(v["errors"])
-    for part in ("a: seconds", "b: to_mm 99 is beyond", "c: kind 'jump'", "d: unknown keys speed"):
-        assert part in text
+    for i, (_, part) in enumerate(I.INVALID):
+        assert f"s{i}: {part}" in text, (part, text)
+    assert "kind 'no_such_kind'" in " ".join(api.validate_request({"x": {"kind": "no_such_kind"}})["errors"])
     assert not api.validate_request({})["ok"]
 
 
 def test_a_request_runs_and_lets_go():
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.2}}, wait_s=0, inline=True)
+    r = api.run_studies({"w": I.lasting(0.2)}, wait_s=0, inline=True)
     assert r["ok"] and r["started"]
     st = until(ended(r["request"]))
     assert st["state"] == "finished" and st["results"]["w"]["complete"]
@@ -40,19 +42,21 @@ def test_a_request_runs_and_lets_go():
 
 
 def test_the_go_ahead_yes_moves_and_puts_back(chat_answers):
-    r = api.run_studies({"m": {"kind": "move", "to_mm": 1.5}}, wait_s=0, inline=True)
+    needs("GO_AHEAD")
+    key, set_to, put_back = I.SETS
+    r = api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True)
     q = until(asked(r["request"]))
-    assert "1.5 mm" in q["question"] and any("chat" in w for w in q["answer_in"])
+    assert I.GO_AHEAD_ASKS in q["question"] and any("chat" in w for w in q["answer_in"])
     assert not api.confirm(r["request"], "yes", "nope")["ok"]                 # another question's answer: refused
     assert api.confirm(r["request"], "yes", q["question_id"])["ok"]
     st = until(ended(r["request"]))
-    assert st["state"] == "finished" and st["results"]["m"]["position_mm"] == 1.5
-    assert st["restored"]["position_mm"] == 0.0 and st["go_ahead"]["answer"] == "yes"
+    assert st["state"] == "finished" and st["results"]["m"][key] == set_to
+    assert st["restored"][key] == put_back and st["go_ahead"]["answer"] == "yes"
 
 
 def test_the_go_ahead_no_skips_and_the_chat_answers_only_if_allowed():
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}, "m": {"kind": "move", "to_mm": 1}}, wait_s=0,
-                        inline=True)
+    needs("GO_AHEAD")
+    r = api.run_studies({"w": I.QUICK, "m": I.GO_AHEAD}, wait_s=0, inline=True, order=["w", "m"])
     q = until(asked(r["request"]))
     refused = api.confirm(r["request"], "yes", q["question_id"])               # chat answers are off by default
     assert not refused["ok"] and "off on this instrument" in refused["errors"][0]
@@ -63,7 +67,7 @@ def test_the_go_ahead_no_skips_and_the_chat_answers_only_if_allowed():
 
 
 def test_stop_ends_it_at_once():
-    r = api.run_studies({"long": {"kind": "wait", "seconds": 60}}, wait_s=0, inline=True)
+    r = api.run_studies({"long": I.lasting(60)}, wait_s=0, inline=True)
     until(lambda: api.study_status(r["request"])["state"] == "running")
     assert api.cancel(r["request"], by="test")["ok"]
     st = until(ended(r["request"]), timeout=5)
@@ -74,22 +78,26 @@ def test_one_request_at_a_time():
     lk = InstrumentLock(config.lock_path())
     assert lk.take("someone_else") is None
     try:
-        r = api.run_studies({"w": {"kind": "wait", "seconds": 0.1}}, wait_s=0, inline=True)
+        r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
         assert not r["ok"] and "busy with request someone_else" in r["errors"][0]
     finally:
         lk.release("someone_else")
 
 
 def test_the_runner_in_its_own_process():
-    r = api.run_studies({"w": {"kind": "wait", "seconds": 0.2}}, wait_s=0)
+    r = api.run_studies({"w": I.lasting(0.2)}, wait_s=0)
     assert r["ok"] and "detached" in r["runner"]
     st = until(ended(r["request"]), timeout=60)
     assert st["state"] == "finished", st
 
 
-def test_the_command_line(capsys):
+def test_the_command_line(capsys, tmp_path):
     assert cli.main(["validate", str(EXAMPLES)]) == 0
-    assert cli.main(["profile", "set", "limits.move_max_mm", "1"]) == 0
-    assert cli.main(["validate", str(EXAMPLES)]) == 1                          # 1.5 mm is now too far
+    if I.LIMIT:
+        beyond = tmp_path / "beyond.json"
+        beyond.write_text(json.dumps({"b": I.LIMIT["beyond"]}))
+        assert cli.main(["validate", str(beyond)]) == 0
+        assert cli.main(["profile", "set", f"limits.{I.LIMIT['name']}", str(I.LIMIT["value"])]) == 0
+        assert cli.main(["validate", str(beyond)]) == 1                        # now beyond the profile's limit
     capsys.readouterr()
     assert cli.main(["status"]) == 0 and '"{{ tool }}"' in capsys.readouterr().out

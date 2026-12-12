@@ -78,10 +78,13 @@ def tool(fn):
 
 def _compacted(out: dict) -> dict:
     """Long lists (a spectrum, a curve, a list of images) cut to evenly spaced items, said in `compacted` (labt's
-    compact: instront kept 30 readings); the full data stays in the request's folder and in the CLI's answer."""
+    compact: instront kept 30 readings); the full data stays in the request's folder and in the CLI's answer. Tables
+    stay whole: studies.WHOLE_IN_CHAT names them (or CUT_IN_CHAT "series" cuts only series)."""
     from lab_translator import compact
+    from . import studies
     f = api.STORE.find(out.get("request")) if isinstance(out, dict) and out.get("request") else None
-    return compact.answer(out, full_in=str(f) if f else None)
+    return compact.answer(out, full_in=str(f) if f else None, keep=getattr(studies, "WHOLE_IN_CHAT", ()),
+                          cut=getattr(studies, "CUT_IN_CHAT", "all"))
 
 
 def wait_cap(limit: float) -> float:

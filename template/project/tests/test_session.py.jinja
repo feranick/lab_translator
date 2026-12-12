@@ -6,10 +6,11 @@ import time
 from lab_translator import sessionui
 from lab_translator.bridge import Client
 
+import this_instrument as I
 from {{ package }} import api, bridge, config, facility_session, session
-from conftest import until
+from conftest import needs, until
 
-STUDIES = {"settle": {"kind": "wait", "seconds": 1}, "shift": {"kind": "move", "to_mm": 1.5}}
+STUDIES = {"settle": I.lasting(1), "shift": I.GO_AHEAD}
 
 
 def test_the_session_hosts_the_bridge_one_at_a_time():
@@ -24,10 +25,11 @@ def test_the_session_hosts_the_bridge_one_at_a_time():
 
 
 def test_the_panel_shows_the_request_its_question_and_answers_it():
+    needs("GO_AHEAD")
     p = session.Panel()
     v = p.view()
     assert v["rows"][0][0] == "{{ title }}" and v["request"] == {}
-    r = api.run_studies(STUDIES, wait_s=0, by="test")
+    r = api.run_studies(STUDIES, wait_s=0, by="test", order=["settle", "shift"])
     q = until(lambda: p.view()["request"].get("question"))
     v = p.view()["request"]
     assert v["request"] == r["request"] and v["can_answer"] and v["can_stop"] and q
@@ -40,7 +42,7 @@ def test_the_panel_shows_the_request_its_question_and_answers_it():
 
 def test_stop_from_the_panel():
     p = session.Panel()
-    r = api.run_studies({"long": {"kind": "wait", "seconds": 60}}, wait_s=0, by="test")
+    r = api.run_studies({"long": I.lasting(60)}, wait_s=0, by="test")
     until(lambda: p.view()["request"].get("can_stop"))
     p.stop(r["request"])
     st = until(lambda: (lambda s: s if s["state"] == "stopped" else None)(api.study_status(r["request"])), timeout=10)
@@ -50,7 +52,7 @@ def test_stop_from_the_panel():
 def test_ending_the_session_waits_for_a_running_request():
     h = bridge.host()
     assert h.start(poll=0.02)
-    r = api.run_studies({"long": {"kind": "wait", "seconds": 2}}, wait_s=0, by="test")
+    r = api.run_studies({"long": I.lasting(2)}, wait_s=0, by="test")
     until(lambda: session.holder())
     t0 = time.time()
     assert h.end_when_free(timeout=20)                     # the request finished first, then the bridge stopped
