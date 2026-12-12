@@ -18,7 +18,7 @@ first version. `copier update` in a project brings the template's later changes,
 **What is here and what is not.** The rule (labt's `planning.md`, section 11): what is the same in every translator and
 can be a library is labt (the facility layer; the lock, the request folder, STOP, the go-ahead, the detached runner);
 what is the same in every translator and is the project's own shape is this template (CLI, MCP server, runner,
-validation, profile, facility description, session window panel, the desktop-session bridge with `ping`, the Windows
+validation, profile, facility description, the session window with its desktop-session bridge (`ping`, `status`), the Windows
 installer of the instrument PC, tests, workflows with the installer's build and trial, the client's tool list); what
 differs per instrument is guidance (`project/GUIDE.md`), never copied code. Every place for the instrument is marked
 `TEMPLATE:`.

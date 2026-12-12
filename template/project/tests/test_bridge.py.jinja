@@ -46,6 +46,6 @@ def test_an_unknown_verb_is_an_answer(served):
     assert "jump" in str(e.value)
 
 
-def test_the_task_runs_the_bridge_module():
+def test_the_task_opens_the_session_window():
     cmd, args = bridge.command()
-    assert args == "-m {{ package }}.cli bridge" and bridge.TASK == "{{ tool }} bridge"
+    assert args == "-m {{ package }}.cli session --minimized" and bridge.TASK == "{{ tool }} session"

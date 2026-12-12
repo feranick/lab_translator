@@ -176,3 +176,29 @@ def test_the_task_that_starts_a_bridge_in_the_desktop_session():
     assert "New-ScheduledTaskTrigger -AtLogOn -User $me" in s and "Start-ScheduledTask" not in s
     if sys.platform != "win32":
         assert W.run_powershell("'hello'") == (False, "Windows only")
+
+
+# ---- the bridge in the session window (labt 2026.12.10.23)
+def test_a_host_serves_the_bridge_in_a_thread_one_at_a_time(tmp_path):
+    held = {"by": None}
+    h = B.Host(B.Bridge("fakt", _verbs(), tmp_path / "bridge", kind="session"), holding=lambda: held["by"])
+    assert h.start(poll=0.02) and h.serving()
+    c = B.Client("fakt", tmp_path / "bridge")
+    assert c.call("status", {"x": 1}, timeout_s=5)["reading"] == 42.0
+    assert c.heartbeat()["kind"] == "session"
+    second = B.Host(B.Bridge("fakt", _verbs(), tmp_path / "bridge", kind="session"))
+    assert second.other()["kind"] == "session" and not second.start() and "already serves" in second.error
+    second.ask_other_to_raise()
+    assert h.raise_asked() and not h.raise_asked()          # once
+    held["by"] = "r1"                                       # a request holds the instrument: ending waits for it
+    t0 = time.time()
+    threading.Timer(0.4, lambda: held.update(by=None)).start()
+    assert h.end_when_free(timeout=5) and time.time() - t0 >= 0.3
+    assert not h.serving() and c.heartbeat()["state"] == "stopped"
+    assert second.start(poll=0.02)                          # free again
+    second.stop()
+
+
+def test_a_host_never_started_stops_at_once(tmp_path):
+    h = B.Host(B.Bridge("fakt", _verbs(), tmp_path / "bridge"))
+    assert h.stop() and h.end_when_free() and not h.serving()

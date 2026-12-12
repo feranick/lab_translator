@@ -265,6 +265,15 @@ workflow's on Windows, at a generated translator's first tag. dsxt's end script 
 dsxt's runner does write (runner.py line 209), so its updates do stop a running request; `runner.json` (with the pid's
 start time) is the better source, for dsxt when convenient.
 
+**The bridge in the session window (labt 2026.12.10.23; ftirt's notes, its planning.md 2.5).** Nicola (2026-12-11): the
+bridge runs within the session, as in dsxt, not as a process of its own; 2026.12.10.22 started it alone, at log-in or
+from SSH. A person at the PC should see the bridge, the request and STOP in one window, and End session should end
+both. So labt now has the generic single-mode window (`sessionui.single_main`: the translator fills in its rows; the
+bridge, the request, the go-ahead, STOP, End and Always on top are the same in every translator) and `bridge.Host`;
+the template's `<tool> session` is that window, or the facility window hosting the same bridge; `bridge start` over SSH
+opens the window. ftirt's second note (the infrastructure before the phases) was 2026.12.10.22's step order; now step 6
+is all of it, including the session window, the chat over SSH and the facility pieces, and the phases run through it.
+
 **ls6t's decision (2026-12-10).** Adopted `spawn_detached`, `winsetup` and the lock; kept its request folder (a cost of
 change: its names are read by every tool, the panels, reanalysis, the bench, 166 procedure tests) and its go-ahead
 (an instrument's reason: asked inside LabSpec, where the operator answers). Recorded in the white paper 11.2 and 11.4

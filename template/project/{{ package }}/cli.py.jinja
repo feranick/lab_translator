@@ -9,11 +9,12 @@
   {{ tool }} cancel ID                          STOP
   {{ tool }} jobs                               recent requests, who holds the instrument
   {{ tool }} profile show | set KEY VALUE       the machine profile (a person's: limits, the go-ahead)
-  {{ tool }} session                            the facility session window (pairing, the request, STOP)
-  {{ tool }} bridge [--sim]                     the desktop-session bridge, in this console (bridge.py)
-  {{ tool }} bridge start | at-logon | stop     ... started in this account's desktop session from anywhere (SSH too) |
-                                           at each of its log-ins | stopped (a scheduled task, "{{ tool }} bridge")
+  {{ tool }} session [--minimized]              the session window: the bridge, the request, the go-ahead, STOP (on a
+                                           facility PC labt's, with pairing)
+  {{ tool }} bridge start | at-logon | stop     the session window opened in this account's desktop from anywhere (SSH
+                                           too) | at each of its log-ins | the task removed ("{{ tool }} session")
   {{ tool }} bridge status | ping               the bridge's heartbeat | one round trip through it
+  {{ tool }} bridge [--sim]                     the bridge alone, in this console (tests, diagnosis)
   {{ tool }} connect [--user U] [--host H]      the Claude app's entry for another computer ({{ tool }}-mcp over SSH)
   {{ tool }} admin [--ssh USER@PC]              the facility's admin page (labt), in this computer's browser
   {{ tool }} admin init [--from DIR]            make the facility folder (an Administrator, once)
@@ -68,8 +69,8 @@ def cmd_admin_feed(a):
 
 
 def cmd_session(a):
-    from . import facility_session
-    return facility_session.main()
+    from . import session
+    return session.main(minimized=a.minimized, close_after=a.close_after)
 
 
 def cmd_profile(a):
@@ -149,7 +150,9 @@ def main(argv=None) -> int:
     p.add_argument("action", nargs="?", default="show", choices=["show", "set"])
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="?")
-    sub.add_parser("session")
+    p = sub.add_parser("session")
+    p.add_argument("--minimized", action="store_true", help="open the window minimized (at log-in, from SSH)")
+    p.add_argument("--close-after", type=float, help=argparse.SUPPRESS)          # tests: end the session after S s
     p = sub.add_parser("bridge")
     p.add_argument("action", nargs="?", default="serve", choices=["serve", "start", "at-logon", "stop", "status", "ping"])
     p.add_argument("--sim", action="store_true", help="serve the simulated instrument")

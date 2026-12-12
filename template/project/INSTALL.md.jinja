@@ -29,8 +29,8 @@ Nothing else: the setup carries its own Python and every package.
 |---|---|---|
 | {{ tool }} (required) | `C:\Program Files\{{ tool }}`: the commands, the MCP server, a private Python with every package, the guides and examples | on |
 | Add {{ tool }} to every account's PATH | `{{ tool }}` and `{{ tool }}-mcp` in any terminal, also over SSH | on |
-| Start menu for every account | {{ tool }} bridge, {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer; for administrators, the admin page and Uninstall | on |
-| Start the bridge at log-in | the bridge at every log-in of every account, in a minimized console | off |
+| Start menu for every account | {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer; for administrators, the admin page and Uninstall | on |
+| Start the session at log-in | the session window (with its bridge) at every log-in of every account, minimized | off |
 | Open port {{ port }} for users' chats | the firewall rule for the facility session (a facility PC) | on |
 | Make this a facility PC | `{{ tool }} admin init`, once (section 5) | off |
 
@@ -41,15 +41,18 @@ checked.
 
 ## 3. First steps at the PC
 
-1. **The bridge**, in the account where {{ software }} runs: Start > {{ tool }} > {{ tool }} bridge (a console; Ctrl+C
-   stops it), or tick "the bridge at log-in". Over SSH, while that account is logged on at the PC:
-   `{{ tool }} bridge start`. Check it: `{{ tool }} bridge status`, then `{{ tool }} bridge ping`.
+1. **The session window**, in the account where {{ software }} runs: Start > {{ tool }} > {{ tool }} session, or tick
+   "the session at log-in". It runs the bridge (the way to {{ software }}) and shows {{ title }} now, the request with
+   its go-ahead question (Yes / No) and STOP; End session stops the bridge, after a running request has put the set-up
+   back. Over SSH, while that account is logged on at the PC: `{{ tool }} bridge start` opens it, minimized. Check it:
+   `{{ tool }} bridge status`, then `{{ tool }} bridge ping`. Leaving the PC: lock the screen or disconnect; logging
+   off ends the session and its bridge, as it ends {{ software }}.
 2. **The profile**: a person who knows {{ title }} reviews the limits: `{{ tool }} profile show`, then
    `{{ tool }} profile set reviewed true`.
 3. **A first look**: Start > {{ tool }} > {{ tool }} PowerShell, then `{{ tool }} instrument`.
 
 The simulator works anywhere, with no instrument: `set {{ prefix }}_MODE=sim` in that PowerShell, then
-`{{ tool }} bridge --sim` in one window and `{{ tool }} run examples\studies.json` in another.
+`{{ tool }} session` (the window, on the simulator), and `{{ tool }} run examples\studies.json` in that PowerShell.
 
 ## 4. The Claude app
 
@@ -64,7 +67,7 @@ Quit the Claude app completely and open it again after changing its settings.
 As an administrator, once: `{{ tool }} admin init` (or the setup's choice) makes `C:\ProgramData\{{ tool }}`: the
 policy (who may use the instrument, each one's limits), usage, the session's certificate. `{{ tool }} admin` opens the
 admin page. A user's chat reaches the instrument through a session started at the PC (Start > {{ tool }} >
-{{ tool }} session: the line and QR code to pair with), on port {{ port }}.
+{{ tool }} session: the line and QR code to pair with, and the same bridge, request and STOP), on port {{ port }}.
 
 ## 6. Uninstall
 
@@ -78,5 +81,5 @@ Settings > Apps > {{ package | replace('_', '-') }} ({{ tool }}), or Start > {{ 
 |---|---|
 | "{{ tool }} is being updated on this PC" | the setup is replacing the files: try again in a minute |
 | the setup cannot end a {{ tool }} process | most likely the Claude app's connection over SSH (run with administrator rights): let the setup end it as an administrator, or quit the Claude app on the other computer, then Retry |
-| `{{ tool }} bridge status`: never run, or stopped | start the bridge in the account where {{ software }} runs (section 3) |
+| `{{ tool }} bridge status`: never run, or stopped | open the session window in the account where {{ software }} runs (section 3) |
 | the Claude app does not show {{ tool }}'s tools | run the check command in `connect.txt` from the other computer's terminal; it must print the instrument's JSON without asking for a password |

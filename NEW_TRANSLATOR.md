@@ -93,7 +93,7 @@ kinds, `wait` and `move` (a `move` needs a person's go-ahead, as anything that m
 ```
 python installer/labt.py install          # the labt the project pins (labt is not on PyPI)
 python -m pip install -e ".[mcp,test]"
-python -m pytest -q tests                 # 25 passed (the NSIS test is skipped without makensis)
+python -m pytest -q tests                 # 30 passed (the NSIS test is skipped without makensis)
 ```
 
 Then by hand (on Windows: `set <PREFIX>_MODE=sim`):
@@ -129,13 +129,18 @@ git add -A && git commit -m "<version>: generated from labt's translator templat
 - If a workflow cannot run, check the repository's Settings → Actions: Actions enabled; for the release later,
   workflows allowed to write (it creates the release).
 
-## 6. The installer, before the instrument
+## 6. The infrastructure, before the instrument
 
-The generated project already has the Windows installer of the instrument PC (`installer/`, and the `installer` job of
-`.github/workflows/release.yml`): its own Python and every package, the commands on every account's PATH, the Start
-menu, the bridge, the firewall rule for the session's port, the facility folder (optional), an update that stops a
-running request cleanly first, and the uninstaller. Build it first, so every visit to the instrument PC starts from
-an installed version instead of a clone and pip, and each later version reaches the PC the same way.
+The generated project already has everything that gets the translator onto the instrument PC and lets people reach
+it: the Windows installer (`installer/`, and the `installer` job of `.github/workflows/release.yml`), the session
+window with the bridge (step 7), the Claude app's entry over SSH (`<tool> connect`), the facility pieces (`<tool>
+admin init`, the admin page, users' sessions) and the release workflow. Set it up now, on the simulator, before any
+work on the instrument (ftirt, 2026-12-11: built after the phases, it would have saved most of them):
+
+- every test after this runs from a chat on your own computer (over SSH) or at the PC over Remote Desktop, with the
+  session window showing the bridge, the request, the go-ahead and STOP;
+- each version reaches the PC as one setup, which ends what runs and puts the instrument back first;
+- the release workflow's Windows runner finds platform bugs before the PC does (ftirt: two).
 
 1. Tag the first push (the version in `<package>/__init__.py`; a later fix is the next `.N`):
    ```
@@ -145,32 +150,41 @@ an installed version instead of a clone and pip, and each later version reaches 
    simulator, installs it again over the running bridge (an update), uninstalls it, and attaches
    `<tool>-setup-<version>.exe` to the release, with the labt-client. Locally, `python installer/build_installer.py`
    does the build (NSIS 3 needed; `--no-nsis` stages only).
-2. At the instrument PC, as an Administrator: run the setup (`INSTALL.md`: the setup installs it with the other guides). Then
-   `<tool> --version` in Start > `<tool>` > `<tool>` PowerShell, and `<tool> connect` for the Claude app's entry on
-   another computer.
+2. At the instrument PC, as an Administrator: run the setup (`INSTALL.md`: the setup installs it with the other
+   guides). Then Start > `<tool>` > `<tool>` session: the window opens with its bridge (step 7).
+3. The chat: `<tool> connect` at the PC prints the Claude app's entry for your own computer (`<tool>-mcp` over SSH)
+   and the command that checks it. Add it to the Claude app there; with `<PREFIX>_MODE=sim` set for the account (or
+   in the entry's `env`), run `examples/studies.json` from the chat and answer the go-ahead in the session window.
+4. The facility, if the PC is shared: `<tool> admin init` (or the setup's choice), then `<tool> admin`; a user's
+   session paired from another computer, as in step 11. It can wait, but it costs little now.
 
 The instrument's own steps at install time (its software where the translator expects it, a helper built against it)
 join `instrument_checks` in `<package>/winsetup.py`; `TEMPLATE:` in `installer/` marks the rest (`GUIDE.md` section 8).
 
-## 7. The bridge, before the probes
+## 7. The session window and its bridge
 
 Some instrument software answers only in the desktop session where it runs: UI Automation (dsxt), DDE (ftirt,
-OMNIC), an API that attaches to the running program (instront, Bluehill). Not over SSH, not from a service. The
-generated project has labt's desktop-session bridge with two verbs, `ping` and `status`, so the way to the
-instrument is tried before its verbs exist. At the PC, in the account where the instrument's software runs:
+OMNIC), an API that attaches to the running program (instront, Bluehill). Not over SSH, not from a service. So the
+bridge, the one process that reaches it, runs inside the session window at the PC (`<tool> session`; labt's
+`sessionui` and `bridge.Host`): a person there sees the bridge, the instrument, the request with its go-ahead
+question (Yes / No) and STOP in one window, and End session ends the bridge, after a running request has put the
+set-up back. On a facility PC the same window also pairs users' chats. The generated bridge has two verbs, `ping` and
+`status`, so the way to the instrument is tried before its verbs exist:
 
 ```
-<tool> bridge                  # serves in this console (or Start > <tool> > <tool> bridge)
-<tool> bridge start            # the same from SSH, while that account is logged on at the PC
-<tool> bridge status           # its heartbeat
+<tool> session                 # the window, with its bridge (Start > <tool> > <tool> session)
+<tool> bridge start            # opens it, minimized, from SSH, while that account is logged on at the PC
+<tool> bridge status           # the bridge's heartbeat
 <tool> bridge ping             # one round trip
 ```
 
 `ping` answers from the start; `status` answers once `instrument.py`'s `connect()` returns the real instrument (until
-then its answer is the error that says so).
+then its answer is the error that says so). Leaving the PC: lock the screen or disconnect; logging off ends the
+session, its bridge and the instrument's software.
 
 Write the probes of step 8 as bridge verbs when they need the desktop session (`<package>/bridge.py`). If they work
-over SSH too (an SDK like phnt's PyPhenom), the bridge is not needed: `bridge.py` says what to remove.
+over SSH too (an SDK like phnt's PyPhenom), the bridge is not needed: `bridge.py` says what to remove; the session
+window stays (the request, the go-ahead and STOP at the PC).
 
 ## 8. Record what you know about the instrument
 
@@ -198,6 +212,7 @@ short:
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
 | `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it |
 | `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
+| `<package>/session.py` | `Panel.rows`: what a person at the PC sees of the instrument in the session window |
 | `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
 | `installer/`, `INSTALL.md` | what the installer does for this instrument (step 6) |
 | `.github/workflows/release.yml` | the client's title and keywords; the installer job's request on the simulator, with the instrument's kinds |
@@ -211,7 +226,9 @@ short:
 
 ## 10. At the instrument, in phases
 
-`GUIDE.md` section 7. Write each phase's tests down before running them (dsxt's `TESTING.md` is the model: what to do,
+`GUIDE.md` section 7. Run them through what step 6 set up: a new version installed with its setup, the requests from a
+chat (over SSH, or at the PC over Remote Desktop), the go-ahead and STOP in the session window; commands typed at the
+PC only for what a phase checks by hand. Write each phase's tests down before running them (dsxt's `TESTING.md` is the model: what to do,
 what to look at, what counts as passed), and record every finding in `planning.md` and `CHANGELOG.md` with the date
 and the request id.
 
@@ -264,8 +281,8 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 - [ ] 3. Project generated; `.copier-answers.yml` committed
 - [ ] 4. The tests pass; the examples run from the command line and from a chat, on the simulator
 - [ ] 5. First push; the tests workflow green on Linux and Windows
-- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC
-- [ ] 7. The bridge started in the instrument software's session (from SSH too); `<tool> bridge ping` answers
+- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator
+- [ ] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers
 - [ ] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
 - [ ] 9. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
 - [ ] 10. Phases 1-5 passed at the instrument, each recorded
@@ -281,5 +298,5 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 | `installer/labt.py install` fails | it fetches labt's tag from GitHub: check the network, and that the tag in `pyproject.toml` exists |
 | the client tool list test fails | regenerate `client_tools/<tool>.json` (step 9) and commit it |
 | the release's installer job fails | its log says which check; the setup's own `install.log` is printed in it. `python installer/build_installer.py --no-nsis` stages the same files locally |
-| `<tool> bridge status`: never run, or stopped | start it in the account where the instrument's software runs, at the PC or with `<tool> bridge start` over SSH while that account is logged on |
+| `<tool> bridge status`: never run, or stopped | open the session window in the account where the instrument's software runs, at the PC or with `<tool> bridge start` over SSH while that account is logged on |
 | the Windows tests fail but Linux passes | paths and processes differ on Windows: the other translators' `CHANGELOG.md` and `GUIDE.md` section 9 list what they met |

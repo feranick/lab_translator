@@ -31,8 +31,8 @@ from lab_translator import winsetup as W
 
 MODULES = ["lab_translator", "{{ package }}", "mcp", "cryptography", "segno", "psutil", "filelock"]
 #           TEMPLATE: the instrument's own libraries too (numpy, its SDK...)
-NEEDS = ("The bridge must run at the PC, in the desktop session where {{ software }} runs "
-         "(Start > {{ tool }} > {{ tool }} bridge, or `{{ tool }} bridge start` over SSH).")   # TEMPLATE: what must run first
+NEEDS = ("The session window must be open at the PC, in the desktop session where {{ software }} runs: it runs the "
+         "bridge (Start > {{ tool }} > {{ tool }} session, or `{{ tool }} bridge start` over SSH).")  # TEMPLATE: what runs first
 
 
 def check(log: W.Log | None = None) -> bool:
@@ -73,7 +73,7 @@ def install(python: Path, bindir: Path, on_path: bool, compile_: bool, log: W.Lo
 def uninstall(bindir: Path, log: W.Log) -> int:
     W.remove_from_path(bindir, machine=True, log=log)
     log("kept: each account's profile and results (~\\{{ tool }}, ~\\{{ tool }}_runs) and the facility folder; an account "
-        "that ran `{{ tool }} bridge at-logon` keeps its scheduled task '{{ tool }} bridge' until `{{ tool }} bridge stop`; "
+        "that ran `{{ tool }} bridge at-logon` keeps its scheduled task '{{ tool }} session' until `{{ tool }} bridge stop`; "
         "remove the '{{ tool }}' entry from the Claude app on the other computer yourself")
     return 2 if log.warnings else 0
 

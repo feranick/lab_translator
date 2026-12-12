@@ -3,9 +3,9 @@
 ; STAGE holds python\ (the embeddable Python with every package in Lib\site-packages, and tkinter), bin\ (launchers),
 ; docs\, examples\. Per machine, as dsxt's (its model): an administrator installs it in C:\Program Files\{{ tool }} for
 ; every account; {{ tool }} and {{ tool }}-mcp on the machine's PATH (every account, SSH logins); the Start menu for every
-; account ({{ tool }} bridge: the desktop-session bridge in a console; {{ tool }} session: the facility's session window;
-; {{ tool }} PowerShell, the guides; the admin page and Uninstall for administrators only); optionally the bridge at
-; log-in. Each account keeps its own profile and results (~\{{ tool }}, ~\{{ tool }}_runs). Python does the rest
+; account ({{ tool }} session: the session window, which runs the bridge, shows the request and STOP, and on a
+; facility PC pairs users' chats; {{ tool }} PowerShell, the guides; the admin page and Uninstall for administrators
+; only); optionally the session at log-in. Each account keeps its own profile and results (~\{{ tool }}, ~\{{ tool }}_runs). Python does the rest
 ; ({{ package }}.winsetup): checks, the instrument's own (TEMPLATE: winsetup.instrument_checks), precompiling, PATH,
 ; connect.txt. The facility session's port ({{ port }}, TCP) is opened in the firewall for users' chats (an optional
 ; section); the facility folder (C:\ProgramData\{{ tool }}, `{{ tool }} admin init`: an optional section) is kept on
@@ -62,7 +62,7 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "This installs {{ tool }} for every account on this PC: LLM apps run {{ title }} ({{ instrument_name }}) through {{ software }}, each action that changes the instrument after a person's go-ahead, with what the instrument did read back.$\r$\n$\r$\nIt goes to C:\Program Files\{{ tool }}, with its own Python and every package. Each account keeps its own profile and results; {{ software }} can stay open.$\r$\n$\r$\n{{ tool }}'s running processes are ended for the update (a running request is stopped cleanly first)."
 !define MUI_FINISHPAGE_TITLE "{{ tool }} is installed"
-!define MUI_FINISHPAGE_TEXT "Next steps:$\r$\n$\r$\n1. Start > {{ tool }} > {{ tool }} bridge, in the account where {{ software }} runs (or tick 'the bridge at log-in').$\r$\n2. A person who knows the instrument: {{ tool }} profile show, then {{ tool }} profile set reviewed true.$\r$\n3. A first look: Start > {{ tool }} > {{ tool }} PowerShell, then {{ tool }} instrument.$\r$\n4. The Claude app here ({{ tool }}-mcp) or on another computer: connect.txt has its entry ({{ tool }}-mcp over SSH)."
+!define MUI_FINISHPAGE_TEXT "Next steps:$\r$\n$\r$\n1. Start > {{ tool }} > {{ tool }} session, in the account where {{ software }} runs (or tick 'the session at log-in'): it runs the bridge.$\r$\n2. A person who knows the instrument: {{ tool }} profile show, then {{ tool }} profile set reviewed true.$\r$\n3. A first look: Start > {{ tool }} > {{ tool }} PowerShell, then {{ tool }} instrument.$\r$\n4. The Claude app here ({{ tool }}-mcp) or on another computer: connect.txt has its entry ({{ tool }}-mcp over SSH)."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Show how to connect from another computer"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenConnect
@@ -261,8 +261,7 @@ SectionEnd
 
 Section "Start menu for every account" SecMenu
   CreateDirectory "$SMPROGRAMS\{{ tool }}"
-  CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} bridge.lnk" "$INSTDIR\python\python.exe" "-m {{ package }}.cli bridge" \
-    "$INSTDIR\python\python.exe" 0
+  Delete "$SMPROGRAMS\{{ tool }}\{{ tool }} bridge.lnk"           ; labt 2026.12.10.22's: the bridge is in the session now
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} session.lnk" "$INSTDIR\python\pythonw.exe" "-m {{ package }}.cli session" \
     "$INSTDIR\python\pythonw.exe" 0
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} PowerShell.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" \
@@ -275,13 +274,16 @@ Section "Start menu for every account" SecMenu
   !insertmacro AdminsOnly "$SMPROGRAMS\{{ tool }}\Uninstall {{ tool }}.lnk"
 SectionEnd
 
-; Unticked by default: the bridge then starts at every log-in of every account, in a minimized console, in that
-; account's desktop session (where {{ software }} runs). A second bridge for the same folder refuses to start (labt), so
-; one serves. TEMPLATE: ticked (no /o) when nothing reaches the instrument without it (ftirt: OMNIC's DDE); the whole
-; section, and the bridge's shortcut above, removed when the translator has no bridge (bridge.py says when).
-Section /o "Start the bridge at log-in (every account)" SecLogin
-  CreateShortcut "$SMSTARTUP\{{ tool }} bridge.lnk" "$INSTDIR\python\python.exe" "-m {{ package }}.cli bridge" \
-    "$INSTDIR\python\python.exe" 0 SW_SHOWMINIMIZED
+; Unticked by default (as dsxt's): the session window then opens, minimized, at every log-in of every account, in
+; that account's desktop session (where {{ software }} runs), with the bridge. A second session or bridge for the same
+; folder brings the first forward or refuses (labt), so one serves.
+Section /o "Start the session at log-in (every account)" SecLogin
+  CreateShortcut "$SMSTARTUP\{{ tool }} session.lnk" "$INSTDIR\python\pythonw.exe" "-m {{ package }}.cli session --minimized" \
+    "$INSTDIR\python\pythonw.exe" 0 SW_SHOWMINIMIZED
+SectionEnd
+
+Section "-old shortcuts"
+  Delete "$SMSTARTUP\{{ tool }} bridge.lnk"                        ; labt 2026.12.10.22's bridge at log-in
 SectionEnd
 
 ; The facility session (labt): users' chats reach the session's HTTPS port from their own computers.
@@ -333,10 +335,10 @@ Section "-facility"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The {{ tool }} commands, the bridge to {{ software }}, the facility session and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The {{ tool }} commands, the session window with the bridge to {{ software }}, the facility's pairing and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "{{ tool }} and {{ tool }}-mcp for every account, also over SSH (the Claude app's entry is then simply {{ tool }}-mcp)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} bridge, {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The bridge starts in a minimized console at every log-in, in the desktop where {{ software }} runs. Off: start it from the Start menu (or {{ tool }} bridge start over SSH) when needed."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The session window (and its bridge) opens minimized at every log-in, in the desktop where {{ software }} runs. Off: open it from the Start menu, or with {{ tool }} bridge start over SSH."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFirewall} "A facility PC ({{ tool }} admin init): the firewall lets users' chats reach {{ tool }} session on TCP {{ port }} (domain and private networks). Off: no one else can pair."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFacility} "Once, by an administrator: {{ tool }} admin init makes C:\ProgramData\{{ tool }} (policy, usage, the session's certificate) from this account's profile. Kept as it is if it exists."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -366,6 +368,7 @@ Section "Uninstall"
     Pop $0
   ${EndIf}
   RMDir /r "$SMPROGRAMS\{{ tool }}"
+  Delete "$SMSTARTUP\{{ tool }} session.lnk"
   Delete "$SMSTARTUP\{{ tool }} bridge.lnk"
   RMDir /r "$INSTDIR\python"
   RMDir /r "$INSTDIR\bin"

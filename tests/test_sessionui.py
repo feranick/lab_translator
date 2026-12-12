@@ -110,3 +110,27 @@ def test_the_windows_yes_and_stop_carry_what_it_showed():
     o = Old()
     assert sessionui.answer(o, "r1", False, shown) == "answered no" and sessionui.stop_request(o, "r1", {}) == "STOP sent"
     assert o.calls == [("r1", False), "r1"]
+
+
+# ---- single mode: the bridge's session window (labt 2026.12.10.23)
+def test_single_texts_show_the_bridge_the_rows_and_the_request():
+    hb = {"state": "busy", "verb": "collect", "seq": 7, "handled": 3, "started": time.time() - 60}
+    t = sessionui.single_texts("fakt", "the Fake", "2026.01.01.1", hb, VIEW, ["a", "b"], asked_at=time.time())
+    assert t["title"] == "fakt session 2026.01.01.1"
+    assert t["rows"].startswith("Bridge: answering collect (#7); 3 answered since ") and "Objective: x3" in t["rows"]
+    assert t["request_line"] == "r1: series, image 2 of 5" and t["question"].startswith("Move Z")
+    assert t["no"] and not t["yes"] and t["stop"] and t["stop_bg"] == sessionui.STOP_RED
+    assert sessionui.single_texts("fakt", "the Fake", "1", hb, VIEW, [], asked_at=time.time() - 4)["yes"]
+    assert t["log"] == "a\nb" and "Do not log off" in t["leave"] and "labt" in t["version"]
+    idle = sessionui.single_texts("fakt", "the Fake", "1", {"state": "idle"}, {}, [], sim=True)
+    assert idle["title"].endswith("(simulator)") and idle["rows"] == "Bridge: idle"
+    assert idle["request_line"] == "No request running" and not idle["stop"] and idle["log"] == "(none yet)"
+    ending = sessionui.single_texts("fakt", "the Fake", "1", hb, VIEW, [], asked_at=0, ending=True)
+    assert ending["request_line"].startswith("stopping") and not (ending["yes"] or ending["no"] or ending["stop"])
+
+
+def test_bridge_line_and_log_tail(tmp_path):
+    assert sessionui.bridge_line(None) == "starting" and sessionui.bridge_line({"state": "stopped"}) == "stopped"
+    (tmp_path / "bridge.log").write_text("".join(f"line {i}\n" for i in range(10)))
+    assert sessionui.log_tail(tmp_path) == [f"line {i}" for i in range(4, 10)]
+    assert sessionui.log_tail(tmp_path / "none") == []

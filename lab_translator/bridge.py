@@ -269,6 +269,73 @@ class Bridge:
         return free
 
 
+# ==================================================================== the bridge in the session window
+RAISE = "session_raise"          # a second session writes it: the running window comes to the front
+
+
+class Host:
+    """The bridge served in a thread of the session window's process (dsxt's session.py, then ftirt's): a person at
+    the PC sees the bridge, the request and STOP in one window, and ending the session ends the bridge, after a
+    running request has put the set-up back (Nicola, 2026-12-11: the bridge belongs in the session window, not
+    windowless beside it). The window keeps the main thread; sessionui.single is that window in single mode, and
+    labt's facility window hosts the same bridge (close_extra=host.end_when_free).
+
+        host = bridge.Host(make_bridge(kind="session"), holding=lambda: lock.holder())
+        if host.start(): ...                       # refused while another bridge or session serves the folder
+        host.end_when_free()                       # End session, the installer's request to end
+    """
+
+    def __init__(self, bridge: Bridge, holding: Callable[[], object] | None = None):
+        self.bridge, self.holding = bridge, holding
+        self.thread: threading.Thread | None = None
+        self.error: str | None = None
+
+    @property
+    def folder(self) -> Path:
+        return self.bridge.dir
+
+    def other(self) -> dict | None:
+        """A live bridge or session already serving this folder (its heartbeat: pid, kind)."""
+        return self.bridge.other_bridge()
+
+    def start(self, poll: float = 0.1) -> bool:
+        other = self.other()
+        if other:
+            what = "a session" if other.get("kind") == "session" else "a bridge in a console"
+            self.error = f"{what} (pid {other.get('pid')}) already serves {self.folder}"
+            return False
+        try:
+            self.bridge.heartbeat()
+        except Exception as ex:  # noqa: BLE001
+            self.error = f"{type(ex).__name__}: {ex}"
+            return False
+        self.thread = self.bridge.serve_in_background(poll=poll)
+        return True
+
+    def serving(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def stop(self, timeout: float = 5.0) -> bool:
+        return self.bridge.stop_and_wait(timeout) if self.thread is not None else True
+
+    def end_when_free(self, timeout: float = END_WAIT_S) -> bool:
+        """A running request first puts the set-up back through this bridge (up to timeout), then the bridge stops."""
+        return self.bridge.end_when_free(self.holding, timeout) if self.thread is not None else True
+
+    def ask_other_to_raise(self) -> None:
+        store.write_json(self.folder / RAISE, {"pid": os.getpid(), "time": time.time()})
+
+    def raise_asked(self) -> bool:
+        p = self.folder / RAISE
+        if not p.exists():
+            return False
+        try:
+            p.unlink()
+        except OSError:
+            pass
+        return True
+
+
 def main_serve(b: Bridge, lifecycle=None, holding: Callable[[], object] | None = None, out=print,
                start_hint: str = "") -> int:
     """`<tool> bridge`: serve in this process until Ctrl+C or the setup's request to end (lifecycle: labt's

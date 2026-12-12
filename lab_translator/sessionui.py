@@ -16,6 +16,11 @@ translator gives a `panel`: view() -> {"rows": [[label, text], ...], "warnings":
 body is the view's "request" dict the window was showing when the button was pressed (with "yes" for an answer),
 so any key the panel put there (ls6t's question "seq") comes back and the panel answers only that question; a
 stop/answer without body is called without it. A dict returned with "ok" false: its "error" shows on the window.
+
+Single mode (not a facility PC; labt 2026.12.10.23): `single_main(host, panel, ...)`, the window of the bridge the
+session hosts (bridge.Host): the bridge, the translator's rows, the request with Yes / No and STOP, the last steps,
+End session, Always on top; `single_texts` is what it shows, tested without a display. The facility window hosts the
+same bridge: `main(factory, panel, close_extra=host.end_when_free)`.
 """
 from __future__ import annotations
 
@@ -351,3 +356,270 @@ def main(s_or_factory, panel, close_extra=None) -> int:
     refresh()
     root.mainloop()
     return 0
+
+
+# ==================================================================== single mode: the bridge's session window
+# `<tool> session` on a PC that is not a facility PC (labt 2026.12.10.23; dsxt's session.py, then ftirt's): the
+# bridge served in a thread of this window (bridge.Host), and what a person at the PC needs in one place: the bridge
+# (idle, or the verb it is answering), the translator's rows (its instrument now), the request with its go-ahead
+# question (Yes / No) and STOP, the last steps (bridge.log), End session (a running request is stopped and puts the
+# set-up back first, then the bridge stops) and Always on top. One at a time: a second session brings the first to
+# the front. The translator gives the same `panel` as for the facility window.
+
+LOG_LINES = 6
+
+
+def bridge_line(hb: dict | None) -> str:
+    hb = hb or {}
+    if hb.get("state") == "busy":
+        text = f"answering {hb.get('verb')} (#{hb.get('seq')})"
+    else:
+        text = hb.get("state") or "starting"
+    if hb.get("started"):
+        text += f"; {hb.get('handled', 0)} answered since {_hm(hb['started'])}"
+    return text
+
+
+def log_tail(folder, n: int = LOG_LINES) -> list[str]:
+    try:
+        with open(Path(folder) / "bridge.log", encoding="utf-8") as f:
+            return [ln.rstrip() for ln in f.readlines()[-n:]]
+    except OSError:
+        return []
+
+
+def single_texts(tool: str, title: str, version: str, hb: dict | None, view: dict, log: list[str],
+                 now: float | None = None, asked_at: float | None = None, ending: bool = False,
+                 sim: bool = False) -> dict:
+    """Everything the single-mode window shows: the bridge's heartbeat, the translator's view, the last steps."""
+    now = time.time() if now is None else now
+    rows = [("Bridge", bridge_line(hb))] + [(str(r[0]), str(r[1])) for r in (view.get("rows") or [])[:10]
+                                            if len(r) >= 2]
+    rv = view.get("request") or {}
+    asking = bool(rv.get("can_answer") and rv.get("request")) and not ending
+    return {"title": f"{tool} session {version}" + (" (simulator)" if sim else ""),
+            "rows": "\n".join(f"{a}: {b}" for a, b in rows),
+            "warnings": "\n".join(str(w) for w in (view.get("warnings") or [])[:4]),
+            "request": rv.get("request"),
+            "request_line": ("stopping: the set-up is being put back, then the session ends" if ending and rv
+                             else rv.get("line") or "No request running"),
+            "question": "" if ending else rv.get("question") or "",
+            "yes": asking and asked_at is not None and now - asked_at >= YES_DELAY_S,
+            "no": asking,
+            "stop": bool(rv.get("can_stop")) and not ending,
+            "stop_bg": STOP_RED if rv.get("can_stop") and not ending else STOP_IDLE,
+            "log": "\n".join(log) or "(none yet)",
+            "leave": (f"Leaving {title}: lock the screen (Windows + L) or disconnect. Do not log off: that ends this "
+                      "session, its bridge and the instrument's software."),
+            "version": f"{tool} {version} · labt {__version__}"}
+
+
+def _host_on_top(host) -> bool:
+    return bool(store.read_json(Path(host.folder) / PREFS).get("on_top", True))
+
+
+def _host_set_on_top(host, on: bool) -> None:
+    try:
+        store.write_json(Path(host.folder) / PREFS, {**store.read_json(Path(host.folder) / PREFS), "on_top": bool(on)})
+    except OSError:
+        pass
+
+
+def single(host, panel, tool: str, title: str, version: str, minimized: bool = False,
+           close_after: float | None = None, sim: bool = False) -> int:
+    """The window (Tk), with host's bridge already serving. Returns when the session ends or the bridge stops."""
+    import tkinter as tk
+    from tkinter import messagebox
+
+    from .bridge import END_WAIT_S
+    root = tk.Tk()
+    t0 = single_texts(tool, title, version, {}, {}, [], sim=sim)
+    root.title(t0["title"])
+    root.minsize(600, 420)
+    pad = {"padx": 14, "pady": 4}
+    now_box = tk.LabelFrame(root, text=f"{title[:1].upper()}{title[1:]} now", padx=10, pady=6)
+    now_box.pack(fill="x", **pad)
+    rows = tk.Label(now_box, anchor="w", justify="left", font=("Segoe UI", 10), wraplength=560)
+    rows.pack(fill="x")
+    warns = tk.Label(now_box, anchor="w", justify="left", fg="#b00020", wraplength=560)
+    warns.pack(fill="x")
+    req = tk.Label(now_box, anchor="w", justify="left", font=("Segoe UI", 11, "bold"), wraplength=560)
+    req.pack(fill="x", pady=(6, 0))
+    q = tk.Label(now_box, anchor="w", justify="left", wraplength=560, fg="#8a4b00")
+    q.pack(fill="x")
+    qrow = tk.Frame(now_box)
+    qrow.pack(fill="x", pady=4)
+    msg = tk.StringVar()
+    said = {"t": 0.0}
+    state = {"asked": None, "asked_at": None, "req": None, "shown": {}, "t0": None}
+
+    def say(t: str):
+        msg.set(t)
+        said["t"] = time.time()
+
+    def ans(yes: bool):
+        if state["req"]:
+            say(answer(panel, state["req"], yes, state["shown"]))
+
+    yes_b = tk.Button(qrow, text="Yes, go ahead", width=14, command=lambda: ans(True))
+    no_b = tk.Button(qrow, text="No, do not run", width=14, command=lambda: ans(False))
+    yes_b.pack(side="left")
+    no_b.pack(side="left", padx=6)
+
+    def stop():
+        say(stop_request(panel, state["req"], state["shown"]))          # at once: no dialog (ls6t)
+
+    stop_b = tk.Button(root, text="STOP", command=stop, fg="white", activebackground="#8e0000",
+                       font=("Segoe UI", 16, "bold"), height=1)
+    stop_b.pack(fill="x", padx=14, pady=6)
+    tk.Label(root, textvariable=msg, anchor="w", fg="#333").pack(fill="x", padx=14)
+    tk.Label(root, text="Last steps", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x", padx=14)
+    log = tk.Label(root, anchor="nw", justify="left", font=("Consolas", 8), fg="#444")
+    log.pack(fill="both", expand=True, padx=14)
+    bottom = tk.Frame(root)
+    bottom.pack(fill="x", padx=14, pady=4)
+    top_var = tk.BooleanVar(value=_host_on_top(host))
+
+    def apply_on_top():
+        root.attributes("-topmost", bool(top_var.get()))
+        _host_set_on_top(host, top_var.get())
+
+    tk.Checkbutton(bottom, text="Always on top", variable=top_var, command=apply_on_top).pack(side="left")
+    root.attributes("-topmost", bool(top_var.get()))
+    leave = tk.Label(root, fg="#c25e00", wraplength=580, justify="left", anchor="w")
+    leave.pack(fill="x", padx=14)
+    ver = tk.Label(root, fg="#999", anchor="e")
+    ver.pack(fill="x", padx=14, pady=(0, 6))
+    timer = {"id": None, "done": False}
+
+    def close():
+        if timer["done"]:
+            return
+        timer["done"] = True
+        if timer["id"] is not None:
+            try:
+                root.after_cancel(timer["id"])
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            panel.close()
+        finally:
+            root.destroy()
+
+    def finish():
+        """After STOP: the request puts the set-up back through this bridge and lets the instrument go; then the
+        bridge stops (dsxt H7, 2026-12-09: stopping it at once left the set-up unrestored)."""
+        if host.holding and host.holding() and time.time() - state["t0"] < END_WAIT_S:
+            root.after(500, finish)
+            return
+        host.stop()
+        close()
+
+    def end(ask: bool = True):
+        if state["t0"]:
+            return
+        if ask and state["req"] and not messagebox.askyesno(
+                t0["title"], f"Request {state['req']} is running. Stop it and end the session? The set-up is put "
+                             "back first."):
+            return
+        state["t0"] = time.time()
+        if state["req"]:
+            stop()
+        finish()
+
+    tk.Button(bottom, text="End session", command=end).pack(side="right")
+    root.protocol("WM_DELETE_WINDOW", end)
+
+    def refresh():
+        if timer["done"]:
+            return
+        try:
+            v = panel.view()
+        except Exception as e:  # noqa: BLE001
+            v = {"rows": [], "request": {"line": f"could not read: {e}"}}
+        rv = v.get("request") or {}
+        key = (rv.get("request"), rv.get("question")) if rv.get("can_answer") else None
+        if key != state["asked"]:
+            state["asked"], state["asked_at"] = key, time.time()
+        state["req"], state["shown"] = rv.get("request"), dict(rv)
+        t = single_texts(tool, title, version, store.read_json(Path(host.folder) / "heartbeat.json"), v,
+                         log_tail(host.folder), asked_at=state["asked_at"], ending=bool(state["t0"]), sim=sim)
+        rows.configure(text=t["rows"])
+        warns.configure(text=t["warnings"])
+        req.configure(text=t["request_line"])
+        q.configure(text=t["question"])
+        yes_b.configure(state="normal" if t["yes"] else "disabled")
+        no_b.configure(state="normal" if t["no"] else "disabled")
+        stop_b.configure(state="normal" if t["stop"] else "disabled", bg=t["stop_bg"])
+        log.configure(text=t["log"])
+        leave.configure(text=t["leave"])
+        ver.configure(text=t["version"])
+        if msg.get() and time.time() - said["t"] > MESSAGE_S:
+            msg.set("")
+        if host.raise_asked():
+            root.deiconify()
+            root.lift()
+            root.attributes("-topmost", True)
+            root.after(500, lambda: root.attributes("-topmost", bool(top_var.get())))
+        if not host.serving() and not state["t0"]:
+            close()                                  # the bridge ended (the installer's request): nothing to show
+            return
+        timer["id"] = root.after(1000, refresh)
+
+    if minimized:
+        root.iconify()
+    if close_after:
+        root.after(int(close_after * 1000), lambda: end(ask=False))
+    refresh()
+    root.mainloop()
+    return 0
+
+
+def tell(title: str, msg: str) -> None:
+    """A message the person sees: a dialog under pythonw (no console), else the console."""
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        r = tk.Tk()
+        r.withdraw()
+        messagebox.showinfo(title, msg)
+        r.destroy()
+    except Exception:  # noqa: BLE001
+        import sys
+        if sys.stderr:
+            sys.stderr.write(msg + "\n")
+
+
+def single_main(host, panel, tool: str, title: str, version: str, lifecycle=None, minimized: bool = False,
+                close_after: float | None = None, sim: bool = False) -> int:
+    """`<tool> session` in single mode: one at a time (a second brings the first to the front), the bridge started
+    in this process, the installer's request to end honoured (a running request put back first), the window; without
+    Tk the bridge serves until Ctrl+C, as `<tool> bridge` does."""
+    other = host.other()
+    if other:
+        if other.get("kind") == "session":
+            host.ask_other_to_raise()
+            tell(f"{tool} session", f"{tool}'s session is already open here (pid {other.get('pid')}): its window was "
+                                    "brought to the front.")
+        else:
+            tell(f"{tool} session", f"A {tool} bridge already serves here in a console (pid {other.get('pid')}): stop "
+                                    "it (Ctrl+C in its window) to open a session instead.")
+        return 1
+    if not host.start():
+        tell(f"{tool} session", f"The bridge did not start: {host.error}")
+        return 1
+    if lifecycle is not None:
+        lifecycle.watch_exit(on_exit=host.end_when_free)
+    try:
+        return single(host, panel, tool, title, version, minimized=minimized, close_after=close_after, sim=sim)
+    except Exception as ex:  # noqa: BLE001  (no Tk, or no display)
+        tell(f"{tool} session", f"no window ({type(ex).__name__}: {ex}); the bridge serves until Ctrl+C")
+        try:
+            while host.serving():
+                time.sleep(1)
+        except KeyboardInterrupt:
+            host.end_when_free()
+        return 0
+    finally:
+        if host.serving():
+            host.end_when_free()

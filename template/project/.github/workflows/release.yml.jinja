@@ -110,14 +110,14 @@ jobs:
           if (-not (Select-String -Path "$dir\install.log" -Pattern "tkinter .*session window .*can open" -Quiet)) { throw "no tkinter in the installed Python" }
           # per machine: HKLM, every account's Start menu, the uninstaller for administrators only, the machine PATH
           if (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{ tool }}")) { throw "no HKLM uninstall entry" }
-          foreach ($l in @("{{ tool }} bridge", "{{ tool }} session", "{{ tool }} PowerShell", "{{ tool }} guides", "Connect from another computer (SSH)", "{{ tool }} admin page", "Uninstall {{ tool }}")) {
+          foreach ($l in @("{{ tool }} session", "{{ tool }} PowerShell", "{{ tool }} guides", "Connect from another computer (SSH)", "{{ tool }} admin page", "Uninstall {{ tool }}")) {
             if (-not (Test-Path "$menu\$l.lnk")) { throw "no Start menu shortcut '$l' for every account" }
           }
           foreach ($l in @("{{ tool }} admin page", "Uninstall {{ tool }}")) {
             $acl = (icacls "$menu\$l.lnk") -join "`n"
             if ($acl -match "BUILTIN\\Users") { $acl; throw "'$l' is visible to Users" }
           }
-          if (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\{{ tool }} bridge.lnk") { throw "the bridge at log-in is on by default" }
+          if (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\{{ tool }} session.lnk") { throw "the session at log-in is on by default" }
           $mp = [Environment]::GetEnvironmentVariable("Path", "Machine")
           if (-not ($mp -split ";" | Where-Object { $_ -ieq "$dir\bin" })) { throw "{{ tool }}'s bin is not on the machine PATH" }
           if (-not (Select-String -Path "$dir\connect.txt" -Pattern '"{{ tool }}-mcp"' -Quiet)) { throw "connect.txt does not give {{ tool }}-mcp" }
@@ -127,7 +127,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "{{ tool }} --version failed" }
           & "$dir\python\python.exe" -m {{ package }}.winsetup check
           if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 2) { throw "winsetup check failed" }
-          # the simulator: the bridge (a console, as the Start menu runs it), its status and a round trip, the examples,
+          # the simulator: the bridge (in a console: the runner has no desktop for the session window), its status and a
+          # round trip, the examples,
           # a request through the detached runner (TEMPLATE: the instrument's own kinds, once they replace wait and move)
           $env:{{ prefix }}_MODE = "sim"
           $env:{{ prefix }}_HOME = "$env:RUNNER_TEMP\{{ tool }}"

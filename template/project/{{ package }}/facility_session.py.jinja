@@ -1,50 +1,50 @@
 """facility_session.py: `{{ tool }} session` on a facility PC: labt's session window with {{ tool }}'s part.
 
 labt's window shows whose session it is, the line to pair a chat (with its QR code), End session, and {{ tool }}'s part
-through `Panel`: the instrument now, the request with its go-ahead question (Yes / No) and STOP.
+through session.Panel: {{ title }} now, the bridge, the request with its go-ahead question (Yes / No) and STOP.
+
+The window also hosts the bridge when none serves its folder (ftirt's, from dsxt's): a user who starts a session at the
+PC has the bridge in their own desktop, where their {{ software }} runs. It stops with the session (End session, the
+window closed, the setup's request to end), after a running request has put the set-up back (labt's end_when_free).
 """
 from __future__ import annotations
 
-from lab_translator import goahead
-from lab_translator import requests as R
+from . import config, session
+from .facility import FAC, with_instructions
 
-from . import api, instrument
-from .facility import FAC, _holder, with_instructions
-
-WHERE = "the session window at the PC"
+HOSTED: dict = {}               # the bridge this window hosts, if it hosts one
 
 
-class Panel:
-    """What labt's session window shows of {{ tool }} (labt.sessionui: view, stop, answer, close)."""
+def host_bridge():
+    """Serve the bridge in this process when no other serves its folder; returns its Host (None: another serves)."""
+    from . import bridge
+    h = bridge.host()
+    if not h.start():
+        return None
+    HOSTED["host"] = h
+    return h
 
-    def view(self) -> dict:
-        try:
-            st = instrument.connect().status()
-            rows = [["{{ title }}", "reachable" if st.get("reachable") else f"not reachable: {st.get('why')}"]]
-        except Exception as ex:  # noqa: BLE001
-            rows = [["{{ title }}", f"not reachable: {ex}"]]
-        out = {"rows": rows, "warnings": [], "request": {}}
-        h = _holder()
-        f = api.STORE.find(h["request"]) if h and h.get("request") else None
-        if f:
-            st, q = R.state(f), goahead.pending(f)
-            out["request"] = {"request": h["request"], "question": (q or {}).get("text") or "",
-                              "line": f"{h['request']} ({h.get('user') or '?'}): {st.get('state')} "
-                                      f"{st.get('study') or ''}".strip(),
-                              "can_answer": bool(q), "can_stop": True}
-        return out
 
-    def stop(self, request: str) -> None:
-        api.cancel(request, by=WHERE)
+def end_hosted() -> None:
+    """Stop the hosted bridge, once a request holding the instrument has finished (or after labt's wait)."""
+    h = HOSTED.pop("host", None)
+    if h is not None:
+        h.end_when_free()
 
-    def answer(self, request: str, yes: bool) -> None:
-        f = api.STORE.find(request)
-        q = goahead.pending(f) if f else None
-        if q:
-            goahead.answer(f, q["id"], "yes" if yes else "no", "window")
 
-    def close(self) -> None:
-        pass
+class Panel(session.Panel):
+    """session.Panel, with where the bridge runs."""
+
+    def rows(self) -> list:
+        rows = super().rows()
+        if HOSTED.get("host"):
+            rows.append(["the bridge", "in this window"])
+        else:
+            from lab_translator import bridge as B
+            hb = B.Client("{{ tool }}", config.bridge_dir()).heartbeat()
+            alive = hb.get("present") and hb.get("state") != "stopped" and (hb.get("age_s") or 1e9) < 15
+            rows.append(["the bridge", f"another (pid {hb.get('pid')}, {hb.get('kind')})" if alive else "not running"])
+        return rows
 
 
 def main() -> int:
@@ -53,6 +53,14 @@ def main() -> int:
     if not FAC.active():
         print("{{ tool }} session is for a facility PC: {{ tool }} admin init first (an Administrator, once)")
         return 1
-    LIFE.watch_exit()
+    LIFE.watch_exit(on_exit=end_hosted)
+
+    def factory():
+        s = sessions.Session(FAC)          # refused (not allowed, another account's session): no bridge started
+        host_bridge()
+        return s
     with_instructions()
-    return sessionui.main(lambda: sessions.Session(FAC), Panel())
+    try:
+        return sessionui.main(factory, Panel(), close_extra=end_hosted)
+    finally:
+        end_hosted()

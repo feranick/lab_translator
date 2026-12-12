@@ -6,9 +6,9 @@ $host.UI.RawUI.WindowTitle = "{{ tool }}"
 Write-Host "{{ tool }} ({{ package | replace('_', '-') }})" -ForegroundColor Cyan
 & "$bin\{{ tool }}.cmd" --version
 Write-Host ""
-Write-Host "  {{ tool }} bridge                 the bridge in this console (in the session where {{ software }} runs)"
-Write-Host "  {{ tool }} bridge start | stop    the bridge started in this account's desktop session (also over SSH) | stopped"
-Write-Host "  {{ tool }} bridge at-logon        the bridge at each log-in of this account"
+Write-Host "  {{ tool }} session                the session window: the bridge, the request, the go-ahead, STOP"
+Write-Host "  {{ tool }} bridge start | stop    the session window opened in this account's desktop (also over SSH) | the task removed"
+Write-Host "  {{ tool }} bridge at-logon        the session window at each log-in of this account"
 Write-Host "  {{ tool }} bridge status | ping   is it running, which version | one round trip through it"
 Write-Host "  {{ tool }} instrument             {{ title }} now (read only)"
 Write-Host "  {{ tool }} connect                the Claude app's entry for another computer ({{ tool }}-mcp over SSH)"

@@ -35,12 +35,20 @@ export {{ prefix }}_MODE=sim
 ```
 
 Then connect a chat to `{{ tool }}-mcp` with `{{ prefix }}_MODE=sim` and ask it to run the examples: the instructions,
-the go-ahead and STOP work as they will on the instrument.
+the go-ahead and STOP work as they will on the instrument. `{{ tool }} session` opens the session window on the
+simulator: the bridge, the request, Yes / No and STOP.
+
+Next, before any work on the instrument: the infrastructure (`NEW_TRANSLATOR.md` steps 6 and 7): the installer
+built by the release workflow and installed at the PC, the session window with its bridge, the chat's entry over SSH
+(`{{ tool }} connect`). Every test after that runs from a chat or over Remote Desktop, and each version reaches the PC
+as one setup.
 
 Every place that is the instrument's is marked `TEMPLATE:` (`grep -rn TEMPLATE: .`):
 `instrument.py` (the verbs, `connect()`), `studies.py` (the kinds, their checks and estimates, the go-ahead's
 question), `profile.py` (the instrument's limits), `facility.py` (the `Limit`s an admin may lower, `_reach`),
-`runner.py` (`KIND_RUNNERS`), `mcp_server.py` (`INSTRUCTIONS`), `winsetup.py` (the imports to check),
+`runner.py` (`KIND_RUNNERS`), `mcp_server.py` (`INSTRUCTIONS`), `bridge.py` (the verbs in the desktop session),
+`session.py` (`Panel.rows`: the instrument in the session window), `winsetup.py` (the imports and checks at install),
+`installer/` (the instrument's own steps),
 `.github/workflows/release.yml` (the client's title and keywords), `pyproject.toml` (the instrument's libraries).
 
 ## 3. Finding the control surface
@@ -63,12 +71,19 @@ nothing else. The simulator implements the same verbs, so everything above them 
 **When the software can be reached only from its own desktop session**: UI Automation (dsxt), DDE (ftirt, OMNIC),
 an API that attaches to the running program (instront, Bluehill). A command from SSH, or a service in session 0, cannot
 reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.bridge`), which the project already has
-(`{{ package }}/bridge.py`, with `ping` and `status`): a process started in that session, at log-in or from SSH
-(`{{ tool }} bridge start`: an Interactive scheduled task), which the rest of {{ tool }} (CLI, MCP server, runner,
-over SSH too) calls through files: `bridge.Link().call(verb, args)`. Add the instrument's verbs to `bridge.verbs()`
+(`{{ package }}/bridge.py`, with `ping` and `status`), and which the rest of {{ tool }} (CLI, MCP server, runner, over
+SSH too) calls through files: `bridge.Link().call(verb, args)`. Add the instrument's verbs to `bridge.verbs()`
 (`Verb(fn, allowance_s, tier)`) and how the instrument is to `bridge.info()` (for the heartbeat); `Instrument`'s
-methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt's and instront's use it. When the
-probes work over SSH too, remove `bridge.py`, its command, its Start menu entries and its tests.
+methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt's and instront's use it.
+
+**The bridge runs in the session window, not beside it** (`{{ package }}/session.py`; labt's `bridge.Host` and
+`sessionui`; dsxt's and ftirt's sessions, Nicola 2026-12-11). A person at the PC sees in one window the bridge, the
+instrument (`Panel.rows`), the request with its go-ahead question (Yes / No) and STOP, and the last steps; End session
+ends the bridge after a running request has put the set-up back; one window at a time; `{{ tool }} bridge start` over SSH
+opens it, minimized, in the account's desktop. On a facility PC the window is labt's, with pairing, hosting the same
+bridge and showing the same `Panel`. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
+at the PC to stop it. When the probes work over SSH too, remove `bridge.py` (it says what goes with it); the session
+window stays.
 
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
@@ -117,6 +132,8 @@ The tests, the release's checks and a new chat's first tries all run on it.
 ## 7. At the instrument, in phases
 
 Follow dsxt's `TESTING.md`: each phase written down before it is run, with what to look at and what counts as passed.
+Run them through the infrastructure (section 2): each version installed with its setup, the requests from a chat,
+the go-ahead and STOP in the session window at the PC.
 
 1. **Discovery and reading only**: every value the instrument shows, read and compared with its own screen.
 2. **Settings without motion**: set, read back, put back.
@@ -134,9 +151,9 @@ instront's, itself from dsxt's): `build_installer.py` stages python.org's embedd
 (Windows wheels: nothing is compiled at the PC) and Tk, labt built from its tag (`installer/labt.py wheel`), the
 launchers, the guides (`README.md`, `INSTALL.md`, as HTML too) and the examples, then NSIS makes
 `{{ tool }}-setup-<version>.exe`. The setup installs per machine (`C:\Program Files\{{ tool }}`), puts `{{ tool }}` and
-`{{ tool }}-mcp` on the machine's PATH (SSH logins see them), makes the Start menu ({{ tool }} bridge, session,
+`{{ tool }}-mcp` on the machine's PATH (SSH logins see them), makes the Start menu ({{ tool }} session,
 PowerShell, the guides; the admin page and Uninstall for administrators), opens the session's port ({{ port }}),
-optionally runs `{{ tool }} admin init`, and runs `python -m {{ package }}.winsetup install`: the checks ("the MCP
+optionally opens the session window at every log-in (off by default) and runs `{{ tool }} admin init`, and runs `python -m {{ package }}.winsetup install`: the checks ("the MCP
 server loads"), precompiling, PATH, `connect.txt` (the Claude app's entry on another computer).
 
 An update first ends {{ tool }}'s processes (`installer/{{ tool }}-end.ps1`): a running request gets STOP and up to 60 s
@@ -147,7 +164,7 @@ end by themselves (`python\{{ tool }}-exit`, labt's lifecycle), and a {{ tool }}
 What is the instrument's (`TEMPLATE:` marks each): its checks at install time (`winsetup.instrument_checks`: its
 software where {{ tool }} expects it; a helper built against the vendor's installed API, as instront's); a vendor Python
 library tied to one Python version (`DEFAULT_PYTHON` in `build_installer.py`); helper programs the end script must
-end (`$HELPERS`); whether the bridge starts at log-in by default (on for ftirt, where nothing reaches OMNIC without it);
+end (`$HELPERS`); whether the session window opens at log-in by default;
 `TESTING.md` among the guides once it exists; the release job's request on the simulator, with the instrument's kinds.
 
 ## 9. Pitfalls already met
