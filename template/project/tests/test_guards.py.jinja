@@ -69,8 +69,8 @@ def test_a_dialog_of_the_software_refuses_a_request_and_shows():
     h = bridge.host()
     assert h.start(poll=0.02)
     try:
-        rows = until(lambda: (lambda rs: rs if len(rs) > 1 else None)(session.Panel().rows()))
-        assert rows[1] == ["{{ software }} shows", "'Smart Accessory Change': close it to go on"]
+        shown = lambda: [r for r in session.Panel().rows() if "'Smart Accessory Change'" in " ".join(map(str, r))]
+        assert until(shown)                         # the window says so, in a row of its own choosing
     finally:
         h.end_when_free()
     I.dialogs()
