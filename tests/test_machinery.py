@@ -56,6 +56,44 @@ def test_log_check_and_exit_code(tmp_path, capsys):
     assert "WARNING: something to read" in text and "FAILED: no_such_module_here" in text
 
 
+def test_the_claude_app_s_entry_over_ssh(tmp_path, monkeypatch):
+    """What ftirt and instront had alike (2026.12.10.22): <tool>-mcp over SSH, or the module with the console Python,
+    its path quoted for the SSH server's shell (PowerShell: after &)."""
+    py = r"C:\Program Files\demot\python\pythonw.exe"
+    assert str(W.console_python(py)).endswith("python.exe") and not str(W.console_python(py)).endswith("pythonw.exe")
+    assert W.quote_exe(r"C:\Py\python.exe", "powershell") == r"C:\Py\python.exe"
+    assert W.quote_exe(r"C:\P F\python.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe") == r'& "C:\P F\python.exe"'
+    assert W.quote_exe(r"C:\P F\python.exe", "cmd") == r'"C:\P F\python.exe"'
+    e = W.connect_entry("demot", "demot_translator", py, False, target="me@pc.example.org", shell="cmd")
+    args = e["mcpServers"]["demot"]["args"]
+    assert e["mcpServers"]["demot"]["command"] == "ssh" and "ServerAliveInterval=30" in args
+    assert args[-2] == "me@pc.example.org" and args[-1] == r'"C:\Program Files\demot\python\python.exe" -m demot_translator.mcp_server'
+    on = W.connect_entry("demot", "demot_translator", py, True, target="me@pc")
+    assert on["mcpServers"]["demot"]["args"][-1] == "demot-mcp"
+    text = W.connect_text("demot", "demot_translator", on, py, True, needs="Start the bridge first.")
+    assert "ssh -T -x -o BatchMode=yes me@pc 'demot instrument'" in text and "Start the bridge first." in text
+    assert '"command": "demot-mcp"' in text
+    log = W.Log()
+    assert W.write_connect(tmp_path / "x", text, log).read_text() == text
+    monkeypatch.setattr("socket.getfqdn", lambda: "pc")
+    monkeypatch.setattr("socket.gethostname", lambda: "pc-short")
+    assert W.this_host() == "pc-short"
+    monkeypatch.setattr("socket.getfqdn", lambda: "pc.example.org")
+    assert W.this_host() == "pc.example.org"
+    assert W.ssh_shell() in ("cmd",) or os.name == "nt"
+
+
+def test_precompile_and_tk(tmp_path, capsys):
+    site = tmp_path / "python" / "Lib" / "site-packages"
+    (site / "pkg").mkdir(parents=True)
+    (site / "pkg" / "m.py").write_text("x = 1\n")
+    W.precompile(tmp_path / "python" / "python.exe", W.Log())
+    assert list((site / "pkg" / "__pycache__").glob("m.*.pyc"))
+    log = W.Log()
+    ok = W.check_tk(log, without="confirm at the PC")
+    assert ok or (log.warnings and "confirm at the PC" in log.warnings[0])
+
+
 @pytest.mark.skipif(os.name != "nt", reason="the registry")
 def test_read_path_on_windows():
     value, kind = W.read_path(machine=False)

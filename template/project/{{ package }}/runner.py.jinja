@@ -80,6 +80,8 @@ def run(folder) -> dict:
         for i, name in enumerate(order):
             if stopped():
                 state = "stopped"
+                for rest in order[i:]:              # every study has a result: these were never started
+                    R.write_result(f, rest, {"complete": False, "skipped": "STOP before it started"})
                 break
             s = studies[name]
             if name in moving and (go or {}).get("answer") != "yes":

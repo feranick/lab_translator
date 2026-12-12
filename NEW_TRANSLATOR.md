@@ -25,7 +25,7 @@ starting a translator, not only its author.
 - **On your computer:** git; **Python 3.14 or later** (a generated project refuses older ones); Copier
   (`python -m pip install copier`); network access to GitHub. Node.js is not needed.
 - **What is known about the instrument's control:** its SDK or API documents, the scripting its software offers,
-  example programs, notes on its user interface. Keep them in the translator's repository (step 6).
+  example programs, notes on its user interface. Keep them in the translator's repository (step 8).
 - **Later, at the instrument:** the instrument PC (usually Windows), an account there with Administrator rights for
   the installation, and time at the instrument with a person who knows it.
 
@@ -59,9 +59,10 @@ Copier asks these questions in step 3. Decide them first: the tool name and the 
 | `tool` | the translator's short name: its commands (`<tool>`, `<tool>-mcp`), its chat entry, its labt-client (`labt-client-<tool>`) | 2-16 lowercase letters and digits, a letter first; **not used by any other translator** | `ls6t`, `phnt`, `dsxt` |
 | `title` | what people call the instrument, with "the" | short | "the Raman", "the Phenom", "the DSX" |
 | `instrument_name` | the instrument's own name, as on its label or in its software | | `DSX10-UZH` |
+| `software` | the instrument's own software, as people call it: the installer and the bridge name it | | `DSX-BSW`, `OMNIC`, `Bluehill` |
 | `package` | the Python package | default `<tool>_translator`; it need not match the repository's name | `dsx_translator` in `olympusDSX10_translator` |
 | `prefix` | the environment variables' prefix (`<PREFIX>_MODE`, `<PREFIX>_HOME`...) | default the tool name in capitals | `LS6T`, `PHNT`, `DSXT` |
-| `port` | the HTTPS port of the facility session on the instrument PC | **one no other translator uses**, even on another PC | taken: 8643 (ls6t), 8773 (phnt), 8873 (dsxt) |
+| `port` | the HTTPS port of the facility session on the instrument PC | **one no other translator uses**, even on another PC | taken: 8643 (ls6t), 8773 (phnt), 8873 (dsxt), 8913 (ftirt), 8923 (instront), 8933 (innot) |
 | `repo` | the repository's address: its releases hold the translator's labt-client | `https://github.com/<owner>/<repo>` | |
 | `author` | for `pyproject.toml` | | |
 | `labt_version` | the labt the translator pins | default: the tag you generate from; keep it | |
@@ -82,7 +83,7 @@ copier copy --vcs-ref <labt tag> https://github.com/feranick/lab_translator.git 
   template's covers the usual entries; merge any of yours you need by hand).
 - Run it in a terminal: without one, Copier stops at the first question about an existing file
   ("Interactive session required").
-- Your answers are kept in `.copier-answers.yml`: `copier update` uses them later (step 11). Commit it.
+- Your answers are kept in `.copier-answers.yml`: `copier update` uses them later (step 13). Commit it.
 
 ## 4. Check that it runs, on the simulated instrument
 
@@ -92,7 +93,7 @@ kinds, `wait` and `move` (a `move` needs a person's go-ahead, as anything that m
 ```
 python installer/labt.py install          # the labt the project pins (labt is not on PyPI)
 python -m pip install -e ".[mcp,test]"
-python -m pytest -q tests                 # 12 passed
+python -m pytest -q tests                 # 25 passed (the NSIS test is skipped without makensis)
 ```
 
 Then by hand (on Windows: `set <PREFIX>_MODE=sim`):
@@ -123,12 +124,55 @@ git add -A && git commit -m "<version>: generated from labt's translator templat
 ```
 
 - The `tests` workflow runs the tests on Linux and Windows at every push.
-- **Do not tag yet.** A tag runs the `release` workflow, which builds the translator's labt-client and publishes a
-  release; tag when there is something for users (step 10).
+- **Do not tag yet** for users: a tag runs the `release` workflow, which builds the installer and the translator's
+  labt-client and publishes a release. The first tag is step 6's, to build the installer.
 - If a workflow cannot run, check the repository's Settings → Actions: Actions enabled; for the release later,
   workflows allowed to write (it creates the release).
 
-## 6. Record what you know about the instrument
+## 6. The installer, before the instrument
+
+The generated project already has the Windows installer of the instrument PC (`installer/`, and the `installer` job of
+`.github/workflows/release.yml`): its own Python and every package, the commands on every account's PATH, the Start
+menu, the bridge, the firewall rule for the session's port, the facility folder (optional), an update that stops a
+running request cleanly first, and the uninstaller. Build it first, so every visit to the instrument PC starts from
+an installed version instead of a clone and pip, and each later version reaches the PC the same way.
+
+1. Tag the first push (the version in `<package>/__init__.py`; a later fix is the next `.N`):
+   ```
+   git tag <version> && git push --tags
+   ```
+   The `release` workflow builds the setup on Windows, installs it silently, runs the bridge and a request on the
+   simulator, installs it again over the running bridge (an update), uninstalls it, and attaches
+   `<tool>-setup-<version>.exe` to the release, with the labt-client. Locally, `python installer/build_installer.py`
+   does the build (NSIS 3 needed; `--no-nsis` stages only).
+2. At the instrument PC, as an Administrator: run the setup (`INSTALL.md`: the setup installs it with the other guides). Then
+   `<tool> --version` in Start > `<tool>` > `<tool>` PowerShell, and `<tool> connect` for the Claude app's entry on
+   another computer.
+
+The instrument's own steps at install time (its software where the translator expects it, a helper built against it)
+join `instrument_checks` in `<package>/winsetup.py`; `TEMPLATE:` in `installer/` marks the rest (`GUIDE.md` section 8).
+
+## 7. The bridge, before the probes
+
+Some instrument software answers only in the desktop session where it runs: UI Automation (dsxt), DDE (ftirt,
+OMNIC), an API that attaches to the running program (instront, Bluehill). Not over SSH, not from a service. The
+generated project has labt's desktop-session bridge with two verbs, `ping` and `status`, so the way to the
+instrument is tried before its verbs exist. At the PC, in the account where the instrument's software runs:
+
+```
+<tool> bridge                  # serves in this console (or Start > <tool> > <tool> bridge)
+<tool> bridge start            # the same from SSH, while that account is logged on at the PC
+<tool> bridge status           # its heartbeat
+<tool> bridge ping             # one round trip
+```
+
+`ping` answers from the start; `status` answers once `instrument.py`'s `connect()` returns the real instrument (until
+then its answer is the error that says so).
+
+Write the probes of step 8 as bridge verbs when they need the desktop session (`<package>/bridge.py`). If they work
+over SSH too (an SDK like phnt's PyPhenom), the bridge is not needed: `bridge.py` says what to remove.
+
+## 8. Record what you know about the instrument
 
 - Put the instrument's documents in the repository (for example `docs/vendor/`: an SDK's reference, example programs,
   scripting notes). They stay out of the Python package.
@@ -137,10 +181,10 @@ git add -A && git commit -m "<version>: generated from labt's translator templat
   LabSpec's), **its user interface only as the last resort** (dsxt: UI Automation of DSX-BSW, which cost most).
 - **Probe before you build:** small scripts in `tools/` that read one value, then set one value and read it back, run
   at the instrument. Record what each returned, with the date.
-- **Where the probes must run:** if they work only on the PC's desktop and not over SSH (UI Automation, DDE, an API
-  that attaches to the running program), the translator needs labt's desktop-session bridge (`GUIDE.md` section 3).
+- **Where the probes must run:** run them over SSH first; if they work only on the PC's desktop (UI Automation, DDE,
+  an API that attaches to the running program), they become verbs of the bridge (step 7; `GUIDE.md` section 3).
 
-## 7. Make the project the instrument's
+## 9. Make the project the instrument's
 
 Every place that is the instrument's is marked `TEMPLATE:` (`grep -rn TEMPLATE: .`). `GUIDE.md` explains each; in
 short:
@@ -153,8 +197,10 @@ short:
 | `<package>/profile.py` | the instrument's own limits (a person who knows the instrument sets them: `reviewed: true`) |
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
 | `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it |
-| `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs) |
-| `.github/workflows/release.yml` | the client's title and keywords |
+| `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
+| `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
+| `installer/`, `INSTALL.md` | what the installer does for this instrument (step 6) |
+| `.github/workflows/release.yml` | the client's title and keywords; the installer job's request on the simulator, with the instrument's kinds |
 
 - A test for every kind and every limit (a study over a limit is refused), on the simulator.
 - When a tool's name, description or arguments change, regenerate the client's tool list (the tests say so):
@@ -163,7 +209,7 @@ short:
   ```
 - Commit as you go: `YYYY.MM.DD.N` in `<package>/__init__.py` and in `CHANGELOG.md`, one row per version.
 
-## 8. At the instrument, in phases
+## 10. At the instrument, in phases
 
 `GUIDE.md` section 7. Write each phase's tests down before running them (dsxt's `TESTING.md` is the model: what to do,
 what to look at, what counts as passed), and record every finding in `planning.md` and `CHANGELOG.md` with the date
@@ -173,30 +219,28 @@ and the request id.
 2. Settings without motion: set, read back, put back.
 3. The first motion, with a person at the instrument: the go-ahead, STOP during the move, the set-up put back.
 4. A chat in single mode (`<tool>-mcp` on the PC, or over SSH).
-5. The facility (step 9): an admin's policy, a user's session paired from another computer, two accounts.
+5. The facility (step 11): an admin's policy, a user's session paired from another computer, two accounts.
 
-## 9. The instrument PC: installer and facility
+## 11. The facility
 
-- **The installer** is not in the template (it depends on the instrument's software): start from dsxt's or phnt's
-  (`installer/`, `.github/workflows/installer.yml`) and `GUIDE.md` section 8. It carries its own Python and every
-  library, puts the commands on the PATH, and runs `python -m <package>.winsetup check` ("the MCP server loads").
 - **The facility, once, as Administrator on the PC:** `<tool> admin init` makes the shared folder (policy, usage,
   the session's certificate); `<tool> admin` opens the admin page (limits per account, users, usage, "For users": the
   session's address and the firewall rule for its port).
 - **A session:** `<tool> session` on the PC shows the line (and QR code) a user types in their chat, through
   labt-client. labt's [USER_GUIDE.md](https://github.com/feranick/lab_translator/blob/main/USER_GUIDE.md) is what users read.
 
-## 10. Releases
+## 12. Releases
 
 ```
 git add -A && (git commit -m "<version>: <summary>" || true) && git tag <version> && git push && git push --tags
 ```
 
-A tag runs the `release` workflow: the tests, then the translator's own labt-client (`labt-client-<tool>`: the
-Claude desktop extension, the Windows setup, the one-line installer for macOS and Linux), tested on Linux, macOS and
-Windows and attached to the release. Add the installer's job to it when it exists (step 9).
+A tag runs the `release` workflow: the tests, the installer of the instrument PC (step 6), and the translator's own
+labt-client (`labt-client-<tool>`: the Claude desktop extension, the Windows setup, the one-line installer for macOS
+and Linux), tested on Linux, macOS and Windows; all attached to the release. Install each version at the PC with its
+setup.
 
-## 11. Keeping up
+## 13. Keeping up
 
 - **The template's later changes:** commit everything first, then `copier update` in the repository; resolve any
   conflicts where you changed the same lines.
@@ -218,13 +262,15 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 - [ ] 1. This guide copied into the repository, at a labt tag
 - [ ] 2. Tool name and port chosen (not used by another translator)
 - [ ] 3. Project generated; `.copier-answers.yml` committed
-- [ ] 4. 12 tests pass; the examples run from the command line and from a chat, on the simulator
+- [ ] 4. The tests pass; the examples run from the command line and from a chat, on the simulator
 - [ ] 5. First push; the tests workflow green on Linux and Windows
-- [ ] 6. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
-- [ ] 7. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
-- [ ] 8. Phases 1-5 passed at the instrument, each recorded
-- [ ] 9. The installer; `<tool> admin init` on the instrument PC; a session paired from a user's computer
-- [ ] 10. First release tagged; `labt-client-<tool>` on the release
+- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC
+- [ ] 7. The bridge started in the instrument software's session (from SSH too); `<tool> bridge ping` answers
+- [ ] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
+- [ ] 9. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
+- [ ] 10. Phases 1-5 passed at the instrument, each recorded
+- [ ] 11. `<tool> admin init` on the instrument PC; a session paired from a user's computer
+- [ ] 12. A release for users; `labt-client-<tool>` on it
 
 ## When something goes wrong
 
@@ -233,5 +279,7 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 | `requires a different Python: 3.x not in '>=3.14'` | install Python 3.14 or later and use it for the project |
 | Copier: `Interactive session required` | run `copier copy` in a terminal (it asks about files that already exist) |
 | `installer/labt.py install` fails | it fetches labt's tag from GitHub: check the network, and that the tag in `pyproject.toml` exists |
-| the client tool list test fails | regenerate `client_tools/<tool>.json` (step 7) and commit it |
+| the client tool list test fails | regenerate `client_tools/<tool>.json` (step 9) and commit it |
+| the release's installer job fails | its log says which check; the setup's own `install.log` is printed in it. `python installer/build_installer.py --no-nsis` stages the same files locally |
+| `<tool> bridge status`: never run, or stopped | start it in the account where the instrument's software runs, at the PC or with `<tool> bridge start` over SSH while that account is logged on |
 | the Windows tests fail but Linux passes | paths and processes differ on Windows: the other translators' `CHANGELOG.md` and `GUIDE.md` section 9 list what they met |

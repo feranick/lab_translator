@@ -62,11 +62,13 @@ nothing else. The simulator implements the same verbs, so everything above them 
 
 **When the software can be reached only from its own desktop session**: UI Automation (dsxt), DDE (ftirt, OMNIC),
 an API that attaches to the running program (instront, Bluehill). A command from SSH, or a service in session 0, cannot
-reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.bridge`): a process started in that
-session, at log-in or from SSH (`winsetup.start_in_desktop`: an Interactive scheduled task), which the rest of
-{{ tool }} (CLI, MCP server, runner, over SSH too) calls through files: `Client("{{ tool }}", folder).call(verb, args)`.
-{{ tool }} gives only its verbs (`Verb(fn, allowance_s, tier)`) and how the instrument is (`info`, for the
-heartbeat); `Instrument`'s methods then call the bridge. dsxt's bridge is the one it was taken from.
+reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.bridge`), which the project already has
+(`{{ package }}/bridge.py`, with `ping` and `status`): a process started in that session, at log-in or from SSH
+(`{{ tool }} bridge start`: an Interactive scheduled task), which the rest of {{ tool }} (CLI, MCP server, runner,
+over SSH too) calls through files: `bridge.Link().call(verb, args)`. Add the instrument's verbs to `bridge.verbs()`
+(`Verb(fn, allowance_s, tier)`) and how the instrument is to `bridge.info()` (for the heartbeat); `Instrument`'s
+methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt's and instront's use it. When the
+probes work over SSH too, remove `bridge.py`, its command, its Start menu entries and its tests.
 
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
@@ -127,12 +129,26 @@ how the next person finds what happened.
 
 ## 8. The installer of the instrument PC
 
-Not in the template: it depends on the instrument's software and libraries. Start from dsxt's or phnt's
-(`installer/`, `.github/workflows/installer.yml`): an embeddable Python with Tk, labt built from its tag
-(`installer/labt.py wheel`), the commands on the machine's PATH, the Start menu, the firewall rule for the session's
-port ({{ port }}), `{{ tool }} admin init` after a first install, and the setup's checks through `winsetup.py`
-(`python -m {{ package }}.winsetup check` must log "the MCP server loads"). The release workflow's `client` job already
-builds {{ tool }}'s labt-client; the installer job joins it there.
+The project has it from the start (`installer/`, the `installer` job of `.github/workflows/release.yml`; from
+instront's, itself from dsxt's): `build_installer.py` stages python.org's embeddable Python with every package
+(Windows wheels: nothing is compiled at the PC) and Tk, labt built from its tag (`installer/labt.py wheel`), the
+launchers, the guides (`README.md`, `INSTALL.md`, as HTML too) and the examples, then NSIS makes
+`{{ tool }}-setup-<version>.exe`. The setup installs per machine (`C:\Program Files\{{ tool }}`), puts `{{ tool }}` and
+`{{ tool }}-mcp` on the machine's PATH (SSH logins see them), makes the Start menu ({{ tool }} bridge, session,
+PowerShell, the guides; the admin page and Uninstall for administrators), opens the session's port ({{ port }}),
+optionally runs `{{ tool }} admin init`, and runs `python -m {{ package }}.winsetup install`: the checks ("the MCP
+server loads"), precompiling, PATH, `connect.txt` (the Claude app's entry on another computer).
+
+An update first ends {{ tool }}'s processes (`installer/{{ tool }}-end.ps1`): a running request gets STOP and up to 60 s
+to put the set-up back (its runner's pid is in the request folder's `runner.json`), the processes started before it
+end by themselves (`python\{{ tool }}-exit`, labt's lifecycle), and a {{ tool }} started meanwhile ends at once
+(`{{ tool }}-installing`, read in `{{ package }}/__init__.py`).
+
+What is the instrument's (`TEMPLATE:` marks each): its checks at install time (`winsetup.instrument_checks`: its
+software where {{ tool }} expects it; a helper built against the vendor's installed API, as instront's); a vendor Python
+library tied to one Python version (`DEFAULT_PYTHON` in `build_installer.py`); helper programs the end script must
+end (`$HELPERS`); whether the bridge starts at log-in by default (on for ftirt, where nothing reaches OMNIC without it);
+`TESTING.md` among the guides once it exists; the release job's request on the simulator, with the instrument's kinds.
 
 ## 9. Pitfalls already met
 

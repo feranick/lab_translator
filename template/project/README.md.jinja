@@ -19,13 +19,16 @@ pytest -q tests                     # on the simulated instrument
 
 | | |
 |---|---|
-| a chat on the instrument PC or over SSH | `{{ tool }}-mcp` (stdio) |
+| the instrument PC | `{{ tool }}-setup-<version>.exe` from the releases ({{ repo }}/releases): `INSTALL.md` |
+| a chat on the instrument PC or over SSH | `{{ tool }}-mcp` (stdio); `{{ tool }} connect` gives the Claude app's entry for another computer |
+| the bridge (when {{ software }} answers only in its desktop session) | `{{ tool }} bridge`, `{{ tool }} bridge start` (from SSH), `status`, `ping` |
 | a facility user's chat | `{{ tool }} session` at the PC, then labt-client pairs (labt's USER_GUIDE) |
 | the command line | `{{ tool }} --help` |
 | the simulator | `{{ prefix }}_MODE=sim` |
 
 ## Documents
 
-`GUIDE.md` (how to build {{ tool }} for the instrument), `CHANGELOG.md`, `planning.md`.
+`INSTALL.md` (installing on the instrument PC), `GUIDE.md` (how to build {{ tool }} for the instrument),
+`CHANGELOG.md`, `planning.md`.
 
 Generated from labt's translator template (labt {{ labt_version }}); `copier update` brings its later changes.

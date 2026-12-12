@@ -7,7 +7,7 @@ the same functions in ls6t's, phnt's and dsxt's winsetup.py).
     W.add_to_path(install / "bin", machine=True, log=log)      # every account (elevated); machine=False: this one
     sys.exit(W.exit_code(ok, log))            # 0 done, 1 failed, 2 done with warnings (the installer says so)
 
-The instrument's own steps (LabSpec's scripts, PyPhenom, DSX-BSW's checks, the chat apps' entries) stay the
+The instrument's own steps (LabSpec's scripts, PyPhenom, DSX-BSW's checks) stay the
 translator's. PATH: the registry's value (HKCU\\Environment, or HKLM's Session Manager\\Environment with machine=True),
 its type kept (REG_EXPAND_SZ), then open programs told (WM_SETTINGCHANGE) so new terminals see it.
 """
@@ -236,3 +236,114 @@ def remove_task(name: str, log: Log | None = None) -> bool:
                              "-ErrorAction SilentlyContinue; 'removed'")
     log(f"{name}: {out}") if ok else log.warn(f"{name} not removed: {out}")
     return ok
+
+
+# ==================================================================== the installer's common steps (labt 2026.12.10.22)
+# What instront's and ftirt's winsetup.py had alike (both from dsxt's): the checks of the installed Python, the
+# Claude app's entry on another computer (<tool>-mcp started over SSH), precompiling. The template's winsetup.py
+# calls them; the instrument's own checks stay the translator's.
+
+def console_python(python) -> Path:
+    """python.exe beside pythonw.exe: what a command over SSH must run (pythonw has no output)."""
+    s = str(python)
+    return Path(s[:-len("pythonw.exe")] + "python.exe") if s.lower().endswith("pythonw.exe") else Path(s)
+
+
+def check_tk(log: Log, what: str = "labt's session window (pairing, the go-ahead, STOP)", without: str = "") -> bool:
+    """tkinter loads (a warning when not: the installer was built without it)."""
+    try:
+        import tkinter
+        log(f"tkinter {tkinter.TkVersion}: {what} can open")
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warn(f"no tkinter ({exc}): {what} cannot open" + (f"; {without}" if without else ""))
+        return False
+
+
+def precompile(python, log: Log) -> None:
+    """The installed packages compiled once, for every account (Program Files is not theirs to write)."""
+    import compileall
+    import re
+    site = Path(python).parent / "Lib" / "site-packages"
+    log(f"precompiling {site}")
+    compileall.compile_dir(str(site), quiet=1, rx=re.compile(r"[\\/](tests?|testing)[\\/]"), workers=0)
+
+
+def ssh_shell() -> str:
+    """The shell Windows' OpenSSH server runs a command in: HKLM\\SOFTWARE\\OpenSSH DefaultShell, else cmd (ftirt,
+    2026-12-11: PowerShell there, where a quoted path followed by `-m` is a parse error)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\OpenSSH") as k:
+            return str(winreg.QueryValueEx(k, "DefaultShell")[0] or "cmd")
+    except (ImportError, OSError):
+        return "cmd"
+
+
+def quote_exe(path, shell: str = "cmd") -> str:
+    """A program's path as the SSH server's shell runs it: bare without spaces; with spaces quoted, and in PowerShell
+    after `&` (a quoted string alone is not a command there)."""
+    path = str(path)
+    if " " not in path:
+        return path
+    return f'& "{path}"' if "powershell" in shell.lower() or "pwsh" in shell.lower() else f'"{path}"'
+
+
+def this_host() -> str:
+    """The PC's full name (brkrspc-dsx.mit.edu): a short name resolves only where the other computer's DNS search
+    list has the domain."""
+    import socket
+    full = socket.getfqdn()
+    return full if "." in full else socket.gethostname()
+
+
+def remote_command(tool: str, package: str, python, on_path: bool, module: str = "mcp_server",
+                   shell: str | None = None) -> str:
+    """What the other computer runs here over SSH: `<tool>-mcp` (or `<tool>`) when the installer put them on the
+    machine's PATH, else this Python with the module (an SSH log-in does not see an account's own PATH entries)."""
+    if on_path:
+        return f"{tool}-mcp" if module == "mcp_server" else tool
+    return f"{quote_exe(console_python(python), ssh_shell() if shell is None else shell)} -m {package}.{module}"
+
+
+def connect_entry(tool: str, package: str, python, on_path: bool, target: str | None = None,
+                  shell: str | None = None) -> dict:
+    """The Claude app's MCP entry on another computer: SSH to this PC and start <tool>-mcp."""
+    import getpass
+    target = target or f"{getpass.getuser()}@{this_host()}"
+    return {"mcpServers": {tool: {"command": "ssh", "args": [
+        "-T", "-x", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", target,
+        remote_command(tool, package, python, on_path, shell=shell)]}}}
+
+
+def connect_text(tool: str, package: str, entry: dict, python=None, on_path: bool = False, needs: str = "",
+                 shell: str | None = None) -> str:
+    """connect.txt: the entry, where it goes, and the command that checks it from the other computer. needs: what
+    must run at the PC first (the bridge, the instrument's software)."""
+    import json
+    args = entry["mcpServers"][tool]["args"]
+    check = ""
+    if python is not None:
+        cli = remote_command(tool, package, python, on_path, "cli", shell=shell)
+        check = ("From the other computer's terminal, the check (the instrument's JSON, no password asked):\n"
+                 f"  ssh -T -x -o BatchMode=yes {args[-2]} '{cli} instrument'\n\n")
+    return (f"{tool} from another computer (the Claude app on a Mac): the entry for its MCP settings\n"
+            f"(Claude desktop: Settings > Developer > Edit Config, claude_desktop_config.json; add \"{tool}\" beside the\n"
+            "entries already there). The account is the one that ran this: use the name you log in with over SSH\n"
+            "(OpenSSH Server on, your SSH key in that account's authorized_keys; an administrator account:\n"
+            "C:\\ProgramData\\ssh\\administrators_authorized_keys)." + (f" {needs}" if needs else "") + "\n"
+            "Quit the Claude app completely and open it again: the tools appear in chats started after that.\n\n"
+            f"On the PC itself, the entry is {{\"mcpServers\": {{\"{tool}\": {{\"command\": \"{tool}-mcp\"}}}}}}.\n\n"
+            + check + json.dumps(entry, indent=2) + "\n")
+
+
+def write_connect(folder, text: str, log: Log) -> Path | None:
+    p = Path(folder) / "connect.txt"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        log(f"how to connect from another computer: {p}")
+        return p
+    except OSError as exc:
+        log.warn(f"connect.txt not written ({exc})")
+        return None

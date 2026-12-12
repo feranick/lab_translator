@@ -10,6 +10,11 @@
   {{ tool }} jobs                               recent requests, who holds the instrument
   {{ tool }} profile show | set KEY VALUE       the machine profile (a person's: limits, the go-ahead)
   {{ tool }} session                            the facility session window (pairing, the request, STOP)
+  {{ tool }} bridge [--sim]                     the desktop-session bridge, in this console (bridge.py)
+  {{ tool }} bridge start | at-logon | stop     ... started in this account's desktop session from anywhere (SSH too) |
+                                           at each of its log-ins | stopped (a scheduled task, "{{ tool }} bridge")
+  {{ tool }} bridge status | ping               the bridge's heartbeat | one round trip through it
+  {{ tool }} connect [--user U] [--host H]      the Claude app's entry for another computer ({{ tool }}-mcp over SSH)
   {{ tool }} admin [--ssh USER@PC]              the facility's admin page (labt), in this computer's browser
   {{ tool }} admin init [--from DIR]            make the facility folder (an Administrator, once)
   {{ tool }} admin-feed                         (internal) what `{{ tool }} admin --ssh` reads over SSH
@@ -76,6 +81,41 @@ def cmd_profile(a):
     return _out(profile.load())
 
 
+def cmd_bridge(a):
+    from . import bridge
+    if a.action == "serve":
+        return bridge.serve(sim=True if a.sim else None)
+    if a.action == "status":
+        from . import config
+        hb = bridge.Link().heartbeat()
+        return _out({"ok": hb["alive"], "folder": str(config.bridge_dir()), **hb})
+    if a.action == "ping":
+        from lab_translator.bridge import BridgeError
+        t = __import__("time").time()
+        try:
+            r = bridge.Link().call("ping", timeout_s=15)
+        except BridgeError as ex:
+            return _out({"ok": False, "errors": [str(ex)]})
+        return _out({"ok": True, "round_trip_s": round(__import__("time").time() - t, 3), "bridge": r})
+    from lab_translator import winsetup as W
+    from . import config
+    log = W.Log()
+    cmd, args = bridge.command()
+    if a.action == "start":
+        ok = W.start_in_desktop(bridge.TASK, cmd, args, log=log, workdir=str(config.home()))
+    elif a.action == "at-logon":
+        ok = W.register_at_logon(bridge.TASK, cmd, args, log=log, workdir=str(config.home()), start=True)
+    else:
+        ok = W.remove_task(bridge.TASK, log=log)
+    return 0 if ok else 1
+
+
+def cmd_connect(a):
+    from . import winsetup
+    print(winsetup.connect(a.user, a.host, a.on_path), flush=True)
+    return 0
+
+
 def cmd_run_request(a):
     from . import runner
     st = runner.run(Path(a.folder))
@@ -110,6 +150,13 @@ def main(argv=None) -> int:
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="?")
     sub.add_parser("session")
+    p = sub.add_parser("bridge")
+    p.add_argument("action", nargs="?", default="serve", choices=["serve", "start", "at-logon", "stop", "status", "ping"])
+    p.add_argument("--sim", action="store_true", help="serve the simulated instrument")
+    p = sub.add_parser("connect", help="the Claude app's entry for another computer: {{ tool }}-mcp over SSH")
+    p.add_argument("--user", help="the account to log in as (default this one)")
+    p.add_argument("--host", help="this PC's name as the other computer reaches it (default its full name)")
+    p.add_argument("--on-path", action="store_true", help="{{ tool }}-mcp is on the machine's PATH (the installer's)")
     p = sub.add_parser("admin")
     p.add_argument("action", nargs="?", default="page", choices=["page", "init"])
     p.add_argument("--ssh", help="USER@PC: the instrument PC's page from this computer, over SSH")
@@ -128,6 +175,10 @@ def main(argv=None) -> int:
             return cmd_profile(a)
         if a.cmd == "session":
             return cmd_session(a)
+        if a.cmd == "bridge":
+            return cmd_bridge(a)
+        if a.cmd == "connect":
+            return cmd_connect(a)
         if a.cmd == "admin":
             return cmd_admin(a)
         if a.cmd == "admin-feed":

@@ -251,6 +251,20 @@ say how, for ls6t and phnt (labt 2026.12.10.7). Next: the template, built on the
 
 **The desktop-session bridge (labt 2026.12.10.21; ftirt's proposal, 2026-12-11, its planning.md 2.1).** ftirt (OMNIC through DDE) and instront (Bluehill's API attaches to the running program) need what dsxt built for UI Automation: one process in the instrument software's desktop session, the file protocol, the heartbeat, a start at log-in or from SSH. Moved into `lab_translator.bridge` from dsxt's `bridge.py` / `bridge_client.py` (the translator gives its verbs and `info`); `winsetup.start_in_desktop` / `register_at_logon` (an Interactive scheduled task, as ftirt's `tools/dde_desktop.ps1` showed from SSH). Order: ftirt adopts first, then instront; dsxt later, when convenient (its own bridge works and was tested at the DSX; one part at a time). The template stays without a bridge (an SDK does not need one); `GUIDE.md` section 3 says when one is needed.
 
+**The infrastructure first (labt 2026.12.10.22; instront's proposal, 2026-12-11, its planning.md section 5).** Superseding
+the last sentence above: the template now ships the bridge (`ping`, `status`) and the Windows installer with its release
+job, and `NEW_TRANSLATOR.md` builds both right after the first push, before the instrument's documents and probes. The
+reasons: ftirt and instront each rebuilt dsxt's installer with the names changed before their first visit to the PC, and
+both needed the bridge before any probe could run from SSH; a first visit to the PC is then "run the setup, start the
+bridge, probe" instead of a clone, Python and pip, and every later version reaches the PC the same way. A translator
+whose instrument answers over SSH (an SDK) removes `bridge.py` (it says what goes with it). The generic parts of their
+`winsetup.py` (Tk, precompiling, the Claude app's entry over SSH) moved into labt's `winsetup`. Verified here: a
+generated project's tests (25), its NSIS script compiled with warnings as errors, and a full build of its setup with a
+stand-in embeddable Python; the first build with python.org's Python and Tk, and the first install, are the release
+workflow's on Windows, at a generated translator's first tag. dsxt's end script reads the pid from `state.json`, which
+dsxt's runner does write (runner.py line 209), so its updates do stop a running request; `runner.json` (with the pid's
+start time) is the better source, for dsxt when convenient.
+
 **ls6t's decision (2026-12-10).** Adopted `spawn_detached`, `winsetup` and the lock; kept its request folder (a cost of
 change: its names are read by every tool, the panels, reanalysis, the bench, 166 procedure tests) and its go-ahead
 (an instrument's reason: asked inside LabSpec, where the operator answers). Recorded in the white paper 11.2 and 11.4

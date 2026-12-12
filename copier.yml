@@ -26,6 +26,11 @@ instrument_name:
   help: "The instrument's own name, as on its label or in its software ('DSX10-UZH')"
   default: "{{ tool | upper }}-1"
 
+software:
+  type: str
+  help: "The instrument's own software, as people call it ('DSX-BSW', 'OMNIC', 'Bluehill'): the installer and the bridge name it"
+  default: "the instrument's software"
+
 package:
   type: str
   help: "The Python package's name"
@@ -55,7 +60,7 @@ author:
 labt_version:
   type: str
   help: "The labt tag it pins (pyproject, the release workflow's client.yml@)"
-  default: "2026.12.10.21"
+  default: "2026.12.10.22"
 
 version:
   type: str

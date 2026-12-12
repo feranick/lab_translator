@@ -1,0 +1,101 @@
+"""bridge.py: {{ tool }}'s desktop-session bridge (labt's `lab_translator.bridge`), and how the rest of {{ tool }} calls it.
+
+Some instrument software answers only in the desktop session where it runs (UI Automation, DDE, an API that attaches
+to the running program): not over SSH, not from a service. Then one process in that session, the bridge, does the
+instrument's verbs, and everything else ({{ tool }}'s CLI, the MCP server, the runner, over SSH too) asks it through
+files in its folder (config.bridge_dir()). GUIDE.md, "Finding the control surface".
+
+  {{ tool }} bridge [--sim]               serve here, in this console (Start > {{ tool }} > {{ tool }} bridge does this)
+  {{ tool }} bridge start | at-logon      started in this account's desktop session from anywhere, SSH too (a
+                                     scheduled task, "{{ tool }} bridge") | at each of its log-ins, and now
+  {{ tool }} bridge stop                  the task removed (a running bridge stops)
+  {{ tool }} bridge status | ping         its heartbeat | one round trip through it
+
+It serves `ping` (a round trip, nothing touched) and `status` (`Instrument.status()`, read in the bridge's
+session) from the first day, on the simulator too, so the installer, the start from SSH and the round trip are tried
+before the instrument's own verbs exist. TEMPLATE: when the probes show the instrument's software answers only in its
+desktop session, add its verbs to `verbs()` (tier 0 reads, 1 sets, 2 moves; an allowance each) and have
+`instrument.py`'s real `Instrument` call them through `Link`; `info()` says how the instrument is, for the heartbeat
+(cheap: never a verb). When the probes work over SSH too (an SDK like phnt's), the bridge is not needed: remove this
+file, its CLI command and its Start menu entries (installer/{{ tool }}.nsi), and its tests.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+from . import __version__, config
+
+TASK = "{{ tool }} bridge"
+START_HINT = ("start it at the PC, in the session where {{ software }} runs (Start > {{ tool }} > {{ tool }} "
+              "bridge), or from SSH with `{{ tool }} bridge start` while that account is logged on")
+
+
+def verbs() -> dict:
+    """What the bridge does. TEMPLATE: the instrument's own verbs join here."""
+    from lab_translator import bridge
+    from . import instrument
+
+    def ping(ctx):
+        return {"pong": time.time(), "version": __version__, "mode": config.mode()}
+
+    def status(ctx):
+        return instrument.connect().status()
+
+    return {"ping": bridge.Verb(ping, 5, tier=0, doc="a round trip: nothing touched"),
+            "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session")}
+
+
+def info() -> dict:
+    """How the instrument is, for the heartbeat every few seconds. Never a verb: it would wait behind a running one
+    and leave the heartbeat stale. TEMPLATE: what the last verb found, or a cheap check."""
+    if config.simulated():
+        return {"reachable": True, "why": "simulated"}
+    return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)"}
+
+
+def make(sim: bool | None = None):
+    from lab_translator import bridge
+    if sim:
+        import os
+        os.environ["{{ prefix }}_MODE"] = "sim"
+    folder = config.bridge_dir()
+    return bridge.Bridge("{{ tool }}", verbs(), folder, version=__version__, info=info,
+                         mode="sim" if config.simulated() else "instrument")
+
+
+def serve(sim: bool | None = None, out=print) -> int:
+    """`{{ tool }} bridge`: serve in this process until Ctrl+C, or the setup's request to end (a running request first
+    finishes putting the set-up back: labt's end_when_free)."""
+    from lab_translator import bridge
+    from lab_translator.lock import InstrumentLock
+    from .runner import LIFE
+    b = make(sim)
+    return bridge.main_serve(b, lifecycle=LIFE, holding=lambda: InstrumentLock(config.lock_path()).holder(),
+                             out=out, start_hint="")
+
+
+def command() -> tuple[str, str]:
+    """The bridge's command for a scheduled task: pythonw beside this Python (no console window) if there is one."""
+    exe = Path(sys.executable)
+    w = exe.with_name("pythonw.exe")
+    return str(w if w.exists() else exe), "-m {{ package }}.cli bridge"
+
+
+class Link:
+    """The bridge's verbs from anywhere (any session, over SSH), through its folder."""
+
+    def __init__(self, folder: Path | None = None):
+        from lab_translator import bridge
+        self.client = bridge.Client("{{ tool }}", folder or config.bridge_dir(), start_hint=START_HINT)
+
+    def call(self, verb: str, args: dict | None = None, timeout_s: float = 30.0) -> dict:
+        """The verb's result; labt's BridgeError when the bridge is not running, too slow, or answers an error."""
+        return self.client.call(verb, args or {}, timeout_s=timeout_s, late_s=10)
+
+    def heartbeat(self) -> dict:
+        hb = self.client.heartbeat()
+        ok, why = self.client.alive(hb)
+        return {"alive": ok, "why": why, **{k: hb.get(k) for k in ("version", "mode", "pid", "state", "verb",
+                                                                   "age_s", "instrument")}}

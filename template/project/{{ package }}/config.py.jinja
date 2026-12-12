@@ -8,6 +8,7 @@
 | {{ prefix }}_PROFILE | the machine profile (a person reviews it) | $HOME/profile.json; on a facility PC, the facility's |
 | {{ prefix }}_FACILITY | the facility folder (labt: policy, usage, the shared profile and lock) | %ProgramData%\\{{ tool }} on Windows |
 | {{ prefix }}_ACCESS | `user`: this process is a facility user whatever its account (an admin's test entry; labt reads it) | unset |
+| {{ prefix }}_BRIDGE_DIR | the desktop-session bridge's folder (labt's bridge: commands, answers, heartbeat) | $HOME/bridge; on a facility PC live\\bridge |
 """
 from __future__ import annotations
 
@@ -72,7 +73,17 @@ def lock_path() -> Path:
     return home() / name
 
 
+def bridge_dir() -> Path:
+    """The desktop-session bridge's folder (labt.bridge; bridge.py): on a facility PC in live\\ (every account's
+    runner reaches the one bridge in the instrument software's session); else this account's home. The simulator's
+    apart."""
+    name = ("sim_" if simulated() else "") + "bridge"
+    default = (facility_dir() / "live" / name) if facility_active() else (home() / name)
+    return _path("{{ prefix }}_BRIDGE_DIR", default)
+
+
 def settings() -> dict:
     return {"{{ prefix }}_MODE": mode(), "{{ prefix }}_HOME": str(home()), "{{ prefix }}_OUT": str(out_dir()),
             "{{ prefix }}_PROFILE": str(profile_path()),
-            "{{ prefix }}_FACILITY": str(facility_dir()) if facility_dir() else None, "facility": facility_active()}
+            "{{ prefix }}_FACILITY": str(facility_dir()) if facility_dir() else None, "facility": facility_active(),
+            "{{ prefix }}_BRIDGE_DIR": str(bridge_dir())}

@@ -2,7 +2,10 @@
 # labt's reusable workflow, tested on Linux, macOS and Windows and attached to the tag's release
 # (labt-client-{{ tool }}.mcpb, labt-client-{{ tool }}-setup.exe, install-labt-client-{{ tool }}.sh, the programs).
 # The client job's @tag is the labt that pyproject.toml pins: move them together.
-# TEMPLATE: the Windows installer for the instrument PC joins here when it exists (GUIDE.md, "The installer").
+# And the Windows installer of the instrument PC ({{ tool }}-setup-<version>.exe): built, installed silently on a clean
+# Windows runner, tried on the simulator (the bridge, a request), updated over a running bridge, uninstalled, and
+# attached to the same release. From instront's (labt 2026.12.10.22), itself from dsxt's. By hand: Actions > release >
+# Run workflow (the installer is then kept as the run's artifact).
 name: release
 
 on:
@@ -25,6 +28,177 @@ jobs:
           python installer/labt.py install
           python -m pip install -e ".[mcp,test]"
           python -m pytest -q -p no:cacheprovider tests
+
+  installer:
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"          # the embeddable Python is this one's version; Tk is copied from it
+
+      - name: NSIS
+        shell: pwsh
+        run: |
+          function Find-MakeNsis {
+            $cmd = Get-Command makensis -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "${env:ProgramFiles}\NSIS\makensis.exe", "C:\nsis\nsis-3.10\makensis.exe")) {
+              if (Test-Path $p) { return $p }
+            }
+            return $null
+          }
+          if (-not (Find-MakeNsis)) {
+            Write-Host "Installing NSIS via winget..."
+            winget install --id NSIS.NSIS -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
+          if (-not (Find-MakeNsis)) {
+            Write-Host "winget did not provide makensis; downloading NSIS 3.10 portable zip..."
+            $zip = "$env:TEMP\nsis-3.10.zip"
+            for ($i = 1; $i -le 3; $i++) {
+              try {
+                Invoke-WebRequest -Uri "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.10/nsis-3.10.zip" -OutFile $zip -TimeoutSec 60
+                if ((Get-Item $zip).Length -gt 1000000) { break }
+              } catch {
+                Write-Host "Download attempt $i failed: $_"
+                Start-Sleep -Seconds 5
+              }
+            }
+            if (Test-Path $zip) {
+              Expand-Archive -Path $zip -DestinationPath "C:\nsis" -Force
+              "C:\nsis\nsis-3.10" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+          if (-not (Find-MakeNsis)) {
+            Write-Host "Falling back to Chocolatey..."
+            choco install nsis -y --no-progress
+          }
+          $mk = Find-MakeNsis
+          if (-not $mk) { throw "makensis.exe not found after winget, direct zip, and choco" }
+          Write-Host "Using makensis: $mk"
+          & $mk /VERSION
+
+      - name: The tests, on Windows (the simulator)
+        run: |
+          python installer/labt.py install
+          python -m pip install -e ".[mcp,test]"
+          python -m pytest -q -p no:cacheprovider tests
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $mk = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $mk) { foreach ($p in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "${env:ProgramFiles}\NSIS\makensis.exe", "C:\nsis\nsis-3.10\makensis.exe")) { if (Test-Path $p) { $mk = $p; break } } }
+          python installer/build_installer.py --makensis $mk --require-tk
+          if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
+
+      - name: Install for every account, silently, and try it on the simulator
+        shell: pwsh
+        run: |
+          python -m pip uninstall -y {{ package | replace('_', '-') }}  # the commands below must be the installed ones
+          $exe = Get-ChildItem dist\{{ tool }}-setup-*.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList "/S" -Wait -PassThru
+          $dir = "$env:ProgramFiles\{{ tool }}"
+          $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\{{ tool }}"
+          if (Test-Path "$dir\install.log") { Get-Content "$dir\install.log" }
+          # 2: installed with warnings (TEMPLATE: the instrument's software is not on the runner); anything else fails
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 2) { throw "installer exit code $($p.ExitCode)" }
+          if (-not (Select-String -Path "$dir\install.log" -Pattern "the MCP server loads" -Quiet)) { throw "the MCP server did not load" }
+          if (-not (Select-String -Path "$dir\install.log" -Pattern "tkinter .*session window .*can open" -Quiet)) { throw "no tkinter in the installed Python" }
+          # per machine: HKLM, every account's Start menu, the uninstaller for administrators only, the machine PATH
+          if (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{ tool }}")) { throw "no HKLM uninstall entry" }
+          foreach ($l in @("{{ tool }} bridge", "{{ tool }} session", "{{ tool }} PowerShell", "{{ tool }} guides", "Connect from another computer (SSH)", "{{ tool }} admin page", "Uninstall {{ tool }}")) {
+            if (-not (Test-Path "$menu\$l.lnk")) { throw "no Start menu shortcut '$l' for every account" }
+          }
+          foreach ($l in @("{{ tool }} admin page", "Uninstall {{ tool }}")) {
+            $acl = (icacls "$menu\$l.lnk") -join "`n"
+            if ($acl -match "BUILTIN\\Users") { $acl; throw "'$l' is visible to Users" }
+          }
+          if (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\{{ tool }} bridge.lnk") { throw "the bridge at log-in is on by default" }
+          $mp = [Environment]::GetEnvironmentVariable("Path", "Machine")
+          if (-not ($mp -split ";" | Where-Object { $_ -ieq "$dir\bin" })) { throw "{{ tool }}'s bin is not on the machine PATH" }
+          if (-not (Select-String -Path "$dir\connect.txt" -Pattern '"{{ tool }}-mcp"' -Quiet)) { throw "connect.txt does not give {{ tool }}-mcp" }
+          foreach ($d in @("INSTALL.html", "README.html")) { if (-not (Test-Path "$dir\docs\$d")) { throw "docs\$d missing" } }
+          # the commands, from the install folder (this step's PATH predates the install)
+          & "$dir\bin\{{ tool }}.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw "{{ tool }} --version failed" }
+          & "$dir\python\python.exe" -m {{ package }}.winsetup check
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 2) { throw "winsetup check failed" }
+          # the simulator: the bridge (a console, as the Start menu runs it), its status and a round trip, the examples,
+          # a request through the detached runner (TEMPLATE: the instrument's own kinds, once they replace wait and move)
+          $env:{{ prefix }}_MODE = "sim"
+          $env:{{ prefix }}_HOME = "$env:RUNNER_TEMP\{{ tool }}"
+          $env:{{ prefix }}_OUT = "$env:RUNNER_TEMP\{{ tool }}_runs"
+          $bridge = Start-Process "$dir\python\python.exe" -ArgumentList "-m", "{{ package }}.cli", "bridge" -WindowStyle Minimized -PassThru
+          Start-Sleep -Seconds 6
+          & "$dir\bin\{{ tool }}.cmd" bridge status
+          if ($LASTEXITCODE -ne 0) { throw "the bridge (simulated) is not alive" }
+          & "$dir\bin\{{ tool }}.cmd" bridge ping
+          if ($LASTEXITCODE -ne 0) { throw "no round trip through the bridge" }
+          & "$dir\bin\{{ tool }}.cmd" validate "$dir\examples\studies.json" | Out-File -Encoding utf8 validate.json
+          if ($LASTEXITCODE -ne 0) { Get-Content validate.json; throw "the examples do not validate" }
+          '{"settle": {"kind": "wait", "seconds": 1}}' | Out-File -Encoding ascii studies.json
+          $r = & "$dir\bin\{{ tool }}.cmd" run studies.json | Out-String | ConvertFrom-Json
+          if (-not $r.ok) { $r | ConvertTo-Json -Depth 6; throw "run refused" }
+          $final = @("finished", "failed", "stopped", "refused")
+          for ($i = 0; $i -lt 120; $i++) {
+            $st = & "$dir\bin\{{ tool }}.cmd" study-status $r.request | Out-String | ConvertFrom-Json
+            if ($final -contains $st.state) { break }
+            Start-Sleep -Seconds 1
+          }
+          if ($st.state -ne "finished" -or -not $st.results.settle.complete) {
+            $st | ConvertTo-Json -Depth 8; throw "the request on the simulator did not finish"
+          }
+          # an update over a running bridge: the installer asks it to end ({{ tool }}-exit), its heartbeat says stopped
+          $p2 = Start-Process $exe.FullName -ArgumentList "/S" -Wait -PassThru
+          if (Test-Path "$dir\install.log") { Get-Content "$dir\install.log" -Tail 5 }
+          if ($p2.ExitCode -ne 0 -and $p2.ExitCode -ne 2) { throw "the update over a running bridge failed ($($p2.ExitCode))" }
+          $bridge.Refresh()
+          if (-not $bridge.HasExited) { throw "the installer did not end the bridge" }
+          $hb = Get-Content "$env:{{ prefix }}_HOME\sim_bridge\heartbeat.json" -Raw | ConvertFrom-Json
+          if ($hb.state -ne "stopped") { $hb | ConvertTo-Json; throw "the bridge did not stop by itself (state $($hb.state))" }
+          if (Test-Path "$dir\{{ tool }}-installing") { throw "{{ tool }}-installing left behind" }
+          & "$dir\bin\{{ tool }}.cmd" --version
+
+      - name: Uninstall, and check what is removed and what is kept
+        shell: pwsh
+        run: |
+          $dir = "$env:ProgramFiles\{{ tool }}"
+          $u = Start-Process "$dir\uninstall.exe" -ArgumentList "/S", "_?=$dir" -Wait -PassThru
+          Remove-Item "$dir\uninstall.exe" -ErrorAction SilentlyContinue
+          $bad = @()
+          if (Test-Path "$dir\python") { $bad += "program files left" }
+          if (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\{{ tool }}") { $bad += "Start menu left" }
+          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{ tool }}") { $bad += "HKLM uninstall entry left" }
+          $mp = [Environment]::GetEnvironmentVariable("Path", "Machine")
+          if ($mp -split ";" | Where-Object { $_ -ieq "$dir\bin" }) { $bad += "machine PATH entry left" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\{{ tool }}_runs")) { $bad += "the results were removed" }
+          if ($bad) { throw ($bad -join "; ") }
+          Write-Host "uninstall: everything removed, the results kept"
+          exit 0
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: {{ tool }}-setup
+          path: dist/{{ tool }}-setup-*
+          if-no-files-found: ignore
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ '{{' }} github.token }}
+        run: |
+          $tag = "${{ '{{' }} github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title $tag --notes "Windows installer for the instrument PC: {{ tool }}-setup-$tag.exe (INSTALL.md). labt-client-{{ tool }}: for facility users' computers."
+          }
+          gh release upload $tag (Get-ChildItem dist\{{ tool }}-setup-*).FullName --clobber
 
   client:
     needs: tests
