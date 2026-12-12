@@ -27,8 +27,19 @@ INSTRUCTIONS = """{{ tool }} runs studies on {{ title }} ({{ instrument_name }})
 Only these tools reach the instrument. Never use scripts, shell commands, UI automation or the instrument's own
 files yourself: they bypass {{ tool }}'s checks and the operator. If no tool does it, say so; do not look for a way.
 
-Workflow: study_format once; instrument (report its warnings); write {name: study}; validate_studies and fix every
-error (each says the fix); run_studies; study_status(request, wait_s=40) until it ends.
+Workflow: study_format once; instrument (report its warnings, such as a dialog open in {{ software }}); write
+{name: study}; validate_studies and fix every error (each says the fix); run_studies with order (the names in the
+order they run: they may reach {{ tool }} sorted alphabetically); study_status(request, wait_s=40) until it ends.
+
+Reporting: what the tools returned, and nothing presented as more than that (instront, at the PC, 2026-12-12).
+- Values in the unit {{ software }} shows (returned with each value), as on its screen; a conversion only beside it,
+  never in its place.
+- An error: {{ software }}'s own words, as returned. {{ tool }} does not know its cause: do not guess one, and say it
+  is not known.
+- What to do in {{ software }}: only what {{ tool }}'s answers say (a refusal's text, a warning). Its menus, procedures
+  and settings are not known to {{ tool }}: anything you add is your suggestion, said as such, never as an instruction.
+- left_changed in a result: what still differs on {{ title }} from before the request (the software's own stop may
+  change more than {{ tool }} set): tell the person, word for word.
 
 The go-ahead: some kinds need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
@@ -77,10 +88,10 @@ def study_format(kind: str = "") -> dict:
 
 
 @tool
-def validate_studies(studies: dict) -> dict:
+def validate_studies(studies: dict, order: list[str] | None = None) -> dict:
     """Static checks of {name: study}: {ok, studies: {name: {ok, kind, errors (each says the fix), estimate_s}},
-    order, minutes, errors}."""
-    return api.validate_request(studies)
+    order, minutes, errors}. order: the names in the order they run (as run_studies')."""
+    return api.validate_request(studies, order)
 
 
 @tool
@@ -90,10 +101,12 @@ def instrument() -> dict:
 
 
 @tool
-def run_studies(studies: dict, wait_s: float = 40) -> dict:
+def run_studies(studies: dict, order: list[str] | None = None, wait_s: float = 40) -> dict:
     """Validate {name: study} and start the request in its own process; returns within wait_s (<= 45) with the
-    request id and its progress (or awaiting_confirmation, or the refusal with every error)."""
-    return api.run_studies(studies, wait_s=min(float(wait_s), wait_cap(45)), by="chat")
+    request id and its progress (or awaiting_confirmation, or the refusal with every error). order: the names in the
+    order they run; give it whenever the order matters: the names may reach {{ tool }} sorted alphabetically, and
+    without order they run as they arrive."""
+    return api.run_studies(studies, wait_s=min(float(wait_s), wait_cap(45)), by="chat", order=order)
 
 
 @tool

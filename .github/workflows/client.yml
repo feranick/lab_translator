@@ -3,7 +3,7 @@
 #
 #   jobs:
 #     client:
-#       uses: feranick/lab_translator/.github/workflows/client.yml@<the labt tag you pin>
+#       uses: feranick/lab_translator/.github/workflows/client.yml@client-v1
 #       permissions:
 #         contents: write
 #       with:
@@ -11,6 +11,11 @@
 #         title: "Digital microscope (Olympus DSX1000)"
 #         keywords: "microscope,optical microscopy,olympus"
 #         labt_install: python installer/labt.py install   # how the translator installs the labt it pins
+#
+# client-v1 is a tag labt moves only when these steps change (labt 2026.12.12.4): the client is built from the labt
+# that labt_install installs (the one the translator's pyproject.toml pins), not from this ref, so moving the pin is
+# pyproject.toml alone; this file and the caller's workflow stay as they are (ftirt's note, 2026-12-12: a workflow
+# file is the one place a chat cannot write, so every pin moved needed an mv). A GitHub `uses:` cannot be a variable.
 #
 # The caller's repository holds client_tools/<tool>.json (its tool list: python -m lab_translator.build_client tools)
 # and, if it changes labt's setup, installer/<tool>-client.nsi (python -m lab_translator.build_client init). On a tag,

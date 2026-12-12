@@ -202,3 +202,135 @@ def test_a_host_serves_the_bridge_in_a_thread_one_at_a_time(tmp_path):
 def test_a_host_never_started_stops_at_once(tmp_path):
     h = B.Host(B.Bridge("fakt", _verbs(), tmp_path / "bridge"))
     assert h.stop() and h.end_when_free() and not h.serving()
+
+
+# ---- the software's dialogs (labt 2026.12.12.4; ftirt: "Smart Accessory Change" at every OMNIC start)
+def test_a_dialog_refuses_the_verbs_that_change_and_names_it(tmp_path):
+    open_ = {"now": ["Smart Accessory Change"]}
+    b = B.Bridge("fakt", _verbs(), tmp_path / "bridge", dialogs=lambda: open_["now"])
+    b.heartbeat()
+    b.serve_in_background(poll=0.02)
+    c = B.Client("fakt", tmp_path / "bridge")
+    try:
+        assert c.call("status", {}, timeout_s=5)["reading"] == 42.0           # a read still answers
+        with pytest.raises(B.BridgeError) as e:
+            c.call("collect", {}, timeout_s=5)
+        assert "'Smart Accessory Change'" in str(e.value) and "close it at the PC" in str(e.value)
+        open_["now"] = []
+        assert c.call("collect", {}, timeout_s=5)
+    finally:
+        b.stop_and_wait()
+
+
+# ---- the watcher and publish (labt 2026.12.12.4; instront's Watch, its C3)
+def test_the_watcher_reads_while_idle_never_during_a_verb_and_a_verb_publishes(tmp_path):
+    calls, gate, during = [], threading.Event(), {}
+
+    def watch():
+        calls.append(time.time())
+        return {"force": len(calls), "unit": "KiloNewtons"}
+
+    def read(ctx):
+        during["n"] = len(calls)
+        ctx.publish({"force": 99.5, "unit": "KiloNewtons"})
+        gate.wait(1.0)                                       # a verb that holds the instrument a while
+        during["after"] = len(calls)
+        return {"read": True}
+
+    b = B.Bridge("fakt", {"read": B.Verb(read, 10)}, tmp_path / "bridge", watch=watch, every_s=0.05,
+                 info=lambda: {"reachable": True, "force": -1})
+    b.heartbeat()
+    b.serve_in_background(poll=0.02)
+    c = B.Client("fakt", tmp_path / "bridge")
+    try:
+        until = time.time() + 5
+        while len(calls) < 3 and time.time() < until:
+            time.sleep(0.02)
+        hb = b.heartbeat()
+        assert hb["instrument"]["force"] >= 1 and hb["instrument"]["as_of_how"] == "watched"   # the watcher's, over info's
+        assert hb["instrument"]["reachable"] is True                                         # info's other keys kept
+        t = threading.Thread(target=lambda: c.call("read", {}, timeout_s=5))
+        t.start()
+        while "n" not in during and time.time() < until:
+            time.sleep(0.01)
+        time.sleep(0.2)
+        mid = c.heartbeat()
+        assert mid["state"] == "busy" and mid["instrument"]["force"] == 99.5
+        assert mid["instrument"]["as_of_how"] == "published"
+        gate.set()
+        t.join(5)
+        assert during["after"] == during["n"]                # no reading while the verb held the instrument
+    finally:
+        b.stop_and_wait()
+
+
+def test_a_failing_or_slow_watcher_never_ends_the_bridge_nor_stalls_the_heartbeat(tmp_path):
+    slow = threading.Event()
+
+    def watch():
+        if not slow.is_set():
+            raise ConnectionError("the software is not running")
+        time.sleep(1.5)
+        return {"reachable": True}
+
+    b = B.Bridge("fakt", _verbs(), tmp_path / "bridge", watch=watch, every_s=0.05)
+    b.heartbeat()
+    b.serve_in_background(poll=0.02)
+    c = B.Client("fakt", tmp_path / "bridge")
+    try:
+        end = time.time() + 5
+        while not (c.heartbeat().get("instrument") or {}).get("code") and time.time() < end:
+            time.sleep(0.05)
+        inst = c.heartbeat()["instrument"]
+        assert inst["reachable"] is False and inst["code"] == "ConnectionError" and "not running" in inst["why"]
+        slow.set()
+        time.sleep(0.2)
+        t0 = c.heartbeat()["time"]
+        time.sleep(1.2)                                      # the watcher is inside its slow reading
+        assert c.heartbeat()["time"] > t0 and c.alive()[0]   # the heartbeat went on
+        assert c.call("status", {}, timeout_s=5)["reading"] == 42.0
+    finally:
+        b.stop_and_wait()
+
+
+def test_a_clock_jump_cuts_no_call_short(tmp_path, monkeypatch):
+    """instront and ftirt, 2026-12-12: durations and deadlines on time.monotonic(): Windows' time sync moves
+    time.time(), which cut a wait short or stretched it."""
+    real = time.time
+    gate = threading.Event()
+
+    def held(ctx):
+        monkeypatch.setattr(time, "time", lambda: real() + 3600)        # the clock jumps an hour mid-call
+        gate.wait(0.6)
+        return {"remaining_ok": ctx.remaining() > 1}
+
+    b = B.Bridge("fakt", {"held": B.Verb(held, 10)}, tmp_path / "bridge")
+    b.heartbeat()
+    b.serve_in_background(poll=0.02)
+    try:
+        r = B.Client("fakt", tmp_path / "bridge").call("held", {}, timeout_s=5, require_alive=False)
+        assert r["remaining_ok"] and r["_bridge"]["seconds"] < 3
+    finally:
+        monkeypatch.setattr(time, "time", real)
+        b.stop_and_wait()
+
+
+def test_a_host_releases_what_its_bridge_held_once_after_the_last_reading(tmp_path):
+    """instront 2026.12.12.6: Bluehill's API takes one client at a time; the bridge's link held it after the bridge
+    stopped. on_end runs once, after any reading in progress, and the watcher reads nothing after it."""
+    log, reading = [], threading.Event()
+
+    def watch():
+        reading.set()
+        time.sleep(0.3)
+        log.append("read")
+        return {"reachable": True}
+
+    h = B.Host(B.Bridge("fakt", _verbs(), tmp_path / "bridge", watch=watch, every_s=0.05),
+               on_end=lambda: log.append("closed"))
+    assert h.start(poll=0.02)
+    reading.wait(5)
+    assert h.end_when_free() and h.stop()                    # ended twice: closed once
+    n = len(log)
+    time.sleep(0.4)
+    assert log[-1] == "closed" and log.count("closed") == 1 and len(log) == n     # nothing read after it

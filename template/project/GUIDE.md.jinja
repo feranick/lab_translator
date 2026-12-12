@@ -75,6 +75,17 @@ reach it. Then the verbs run in labt's desktop-session bridge (`lab_translator.b
 SSH too) calls through files: `bridge.Link().call(verb, args)`. Add the instrument's verbs to `bridge.verbs()`
 (`Verb(fn, allowance_s, tier)`) and how the instrument is to `bridge.info()` (for the heartbeat); `Instrument`'s
 methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt's and instront's use it.
+The bridge's verbs reach the software through `instrument.local()`, never `connect()` (in a bridge translator that is
+the bridge itself: instront's `status` verb called itself). What a person watches (the software's state, live
+values with their units) is read by labt's watcher, `bridge.watch()`, every few seconds while the bridge is idle and
+never on the heartbeat's thread; a verb that reads them anyway publishes them (`ctx.publish`). The software's open
+modal dialogs (`Instrument.dialogs()`) make the bridge refuse every verb that changes anything, naming the dialog.
+
+**A vendor .NET API** (instront's Bluehill): a small C# helper compiled at the PC, at install time, with .NET
+Framework's `csc.exe` against the vendor's installed DLL (nothing of the vendor's is shipped:
+`winsetup.instrument_checks`), which the bridge starts and talks to. In CI it compiles with mono against a stub of the
+API's signatures, so a signature mismatch shows before the PC. Its errors: the vendor's own text (a WCF
+`FaultException`'s is in `.Detail`).
 
 **The bridge runs in the session window, not beside it** (`{{ package }}/session.py`; labt's `bridge.Host` and
 `sessionui`; dsxt's and ftirt's sessions, Nicola 2026-12-11). A person at the PC sees in one window the bridge, the
@@ -90,6 +101,11 @@ window stays.
 
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
+
+**Probes are a command of the tool** (`{{ tool }} probe`: everything `Instrument.snapshot()` reads, as JSON), shipped
+with the setup: at the PC, "run it, paste the output", never a pip install or scripts copied over. Rebuild `Simulated`
+from the first probe's output (the same names, units and error shapes), and take screenshots of the software's own
+screens beside each: they settle what a log cannot.
 
 ## 4. Read back, never assume
 
@@ -126,23 +142,39 @@ this spot", "a spectrum here", "focus"), not around the instrument's controls. F
 an example, a check that names the fix in every error ("to_mm 99 is beyond 5 mm (the profile's move_max_mm)"), and a
 time estimate (labt's session checks a request fits the session; the chat tells the person how long). `study_format`
 returns all of it, with this account's limits: the chat reads it first. Replace the placeholder kinds `wait` and
-`move` with {{ title }}'s own; keep their pattern (one function per kind in `runner.KIND_RUNNERS`).
+`move` with {{ title }}'s own; keep their pattern (one function per kind in `runner.KIND_RUNNERS`). **Read-only kinds
+first**: the first version a person uses only reads, so the installer, the session window, the facility and the chat
+are tried on the instrument with nothing able to move (instront). Keep `diagnostics`, the admin's: everything
+`snapshot()` reads and the software's open dialogs, never a facility user's. Every number checked finite (`_num`: a
+chat's JSON can carry NaN). Studies run in `order` (run_studies' list): a chat's names can arrive sorted (ftirt).
+
+**The reporting rules** in `mcp_server.INSTRUCTIONS` (instront, from what chats did at the PC): values in the unit the
+software shows, a conversion only beside it; an error in the software's own words, its cause said to be unknown;
+how to operate the software only from {{ tool }}'s answers, anything else marked as the chat's suggestion. Keep them,
+in {{ software }}'s own terms.
 
 Write the simulator early and keep it honest: the same verbs, plausible values, the instrument's slowness where it
-matters (a move that takes time can be stopped), and its failures (dsxt's simulator can be told to fail an autofocus).
+matters (a move that takes time can be stopped), and its failures (dsxt's simulator can be told to fail an autofocus;
+the template's can be told what the software's own stop leaves changed: `sim_stop_leaves`). Rebuild it from the first
+probe's output, and make every finding at the instrument simulator behaviour with a test that fails without its fix.
 The tests, the release's checks and a new chat's first tries all run on it.
 
 ## 7. At the instrument, in phases
 
-Follow dsxt's `TESTING.md`: each phase written down before it is run, with what to look at and what counts as passed.
+Follow dsxt's `TESTING.md`: each phase written down before it is run, with what to look at and what counts as passed,
+and a "remote?" column (whether it needs a person at the instrument; the rest run over Remote Desktop, in batches).
 Run them through the infrastructure (section 2): each version installed with its setup, the requests from a chat,
-the go-ahead and STOP in the session window at the PC.
+the go-ahead and STOP in the session window at the PC, a screenshot of the software's screen beside each answer.
 
-1. **Discovery and reading only**: every value the instrument shows, read and compared with its own screen.
-2. **Settings without motion**: set, read back, put back.
-3. **The first motion, with a person at the instrument**: the go-ahead, STOP during the move, the set-up put back.
-4. **Single mode from a chat** (`{{ tool }}-mcp` over SSH or on the PC), then **the facility** (`{{ tool }} admin init`,
-   a user's session paired from another computer, the policy's caps, two accounts: the facility tests L1-L8 as dsxt ran them).
+1. **Discovery and reading only**: every value the instrument shows, read and compared with its own screen (the
+   admin's `diagnostics` from the chat, beside a screenshot).
+2. **The chat on reading**, single mode then a facility session, right after: what the chat says is where the
+   problems no unit test finds are (instront: a unit converted, a cause guessed, steps in the software invented).
+3. **Settings without motion**: set, read back, put back.
+4. **The first motion, with a person at the instrument**: the go-ahead, STOP during the move, the set-up put back, and
+   `left_changed` empty (what the software's own stop may have changed besides).
+5. **The facility** (`{{ tool }} admin init`, a user's session paired from another computer, the policy's caps, two
+   accounts: the facility tests L1-L8 as dsxt ran them).
 
 Record what you find in `planning.md` and the fix in `CHANGELOG.md`, with the date and the request id: those ids are
 how the next person finds what happened.
@@ -184,12 +216,24 @@ labt's white paper (`docs/archive/ADOPTING_LABT.md`, section 7) lists each with 
 | the instrument's own file holding a field twice, the first stale (dsxt: the objective, the digital zoom) | read the last record; prefer what the software shows live |
 | a check that takes the instrument's own earlier move for a person's (dsxt 2026.12.10.6: Z after an autofocus study) | track where {{ tool }}'s own moves leave the instrument for the later studies' checks |
 | windows of the translator's own beside the session window (two STOPs; the wrong one pressed) | while a session window is open, the request and its go-ahead show there only |
-| `.github/workflows` files written by a chat | a person copies them in before the commit |
+| `.github/workflows` files written by a chat | a person copies them in before the commit; the labt pin is not in them (`client.yml@client-v1` builds the one `pyproject.toml` pins) |
+| one bad item sinking a whole read (instront: an unreachable video extensometer failed every channel) | per-item errors: read the rest, each failure in its own item |
+| a .NET API's error text hidden (instront: WCF's `FaultException` says only "See the Detail property") | the vendor's own words from `.Detail`, word for word |
+| an API that takes one client at a time (instront: Bluehill's; a probe beside the bridge timed out) | `{{ tool }} probe` goes through the bridge, `--direct` refuses beside it; the bridge releases the connection when it stops (`instrument.close`, labt's `Host(on_end=)`) |
+| an API that attaches to the running program, per desktop session (instront: Bluehill in session 5 not reachable from session 3) | say which session in the error; the bridge runs in the software's own session |
+| a number from a chat that is NaN or Infinity (every comparison with NaN is false) | `math.isfinite` in each check (`studies._num`) |
+| durations timed on the wall clock (Windows' time sync moves it: a wait cut short or stretched) | `time.monotonic()` for durations and deadlines; `time.time()` only for timestamps |
+| a failed study leaving no result, nor for the ones after it | every study gets one: its error, or "not started: <why>" (the runner does it) |
+| a check of a refusal that passes when the check itself crashes (both exit 1: ftirt, three releases) | look for the refusal's text, or give it its own exit code; `Start-Process` does not quote a `-c` with spaces: run a script file |
+| a file shared through `live\` read half-written by another process | labt's `store.write_json`, `write_text`, `write_bytes` (a temporary file, then `os.replace`) |
+| the software's own stop changing more than the translator set (ftirt: OMNIC's Collect window left open; the range left at 5500) | the runner compares `snapshot()` before and after and reports `left_changed`; put back what can be set |
+| a modal dialog of the software taking the next command (ftirt: "Smart Accessory Change", Experiment Setup) | `Instrument.dialogs()`: the runner and the bridge refuse to change anything while one is open |
+| the session window's values frozen during a request, looking live (instront C3) | labt's watcher reads while idle; a verb publishes what it read (`ctx.publish`); otherwise the window says "as of" |
 
 ## 10. Keeping up
 
-- **labt**: move the pin in `pyproject.toml` and the release's `client.yml@` tag together; read labt's `CHANGELOG.md`
-  for what changed.
+- **labt**: move the pin in `pyproject.toml` (the release's client job, `client.yml@client-v1`, builds that one);
+  read labt's `CHANGELOG.md` for what changed.
 - **The template**: `copier update` (in this folder, committed first) brings the template's later changes, with your
   answers kept (`.copier-answers.yml`); resolve the conflicts where you changed the same lines.
 - **The client's tool list**: when a tool's name, description or arguments change,

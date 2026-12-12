@@ -296,3 +296,12 @@ labt's CI generates a project on each tag and runs its tests, so the template ne
    above): the lock, the request folder, STOP and the go-ahead move into labt first; Nicola decides the order.
 2. ~~Copier or cookiecutter~~: Copier (decided 2026-12-10, for its update path).
 3. ~~Where the guidance lives~~: in the template (`GUIDE.md`, generated with each project); the white paper's section 12 points to it.
+
+**What ftirt and instront learned (labt 2026.12.12.4).** Both translators' notes (2026-12-10..12) taken into labt and
+the template, so the next translator starts with them: the bridge's watcher and publish (instront's Watch, its C3:
+values frozen during a request looked live), the software's dialogs, a stopped bridge releasing a one-client API,
+durations on the monotonic clock, the state compared before and after a request (ftirt's two worst bugs were side
+effects of OMNIC's own stop), every study with a result, NaN refused, `order`, the admin's diagnostics, the probe as a
+command, the reporting rules; and the guide's order: the infrastructure as the test loop, a read-only first version,
+the chat right after reading. The labt pin left the workflow files: `client.yml@client-v1` builds the labt
+`pyproject.toml` pins, since a GitHub `uses:` cannot be a variable.

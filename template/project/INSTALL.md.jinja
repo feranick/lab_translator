@@ -60,7 +60,9 @@ The simulator works anywhere, with no instrument: `set {{ prefix }}_MODE=sim` in
 - **On another computer**, over SSH: `connect.txt` in the install folder (Start > {{ tool }} > Connect from another
   computer) has the entry and a command that checks it. `{{ tool }} connect` writes the same for another account.
 
-Quit the Claude app completely and open it again after changing its settings.
+Quit the Claude app completely and open it again after changing its settings, and after each update of this PC's
+setup (it ends the running server; the app does not always reconnect). Replace any older "{{ tool }}" entry: one that
+names a `python.exe` (a pip install from before the setup) stops working once that Python is gone.
 
 ## 5. A facility PC (several people, from their own computers)
 

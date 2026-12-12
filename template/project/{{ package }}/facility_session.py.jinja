@@ -44,8 +44,9 @@ class Panel(session.Panel):
             rows.append(["the bridge", "in this window"])
         else:
             from lab_translator import bridge as B
-            hb = B.Client("{{ tool }}", config.bridge_dir()).heartbeat()
-            alive = hb.get("present") and hb.get("state") != "stopped" and (hb.get("age_s") or 1e9) < 15
+            c = B.Client("{{ tool }}", config.bridge_dir())
+            hb = c.heartbeat()
+            alive = c.alive(hb)[0]                  # labt's one rule (busy within its allowance counts)
             rows.append(["the bridge", f"another (pid {hb.get('pid')}, {hb.get('kind')})" if alive else "not running"])
         return rows
 
@@ -61,7 +62,7 @@ def make_session(serve: bool = True):
     return s
 
 
-def main(minimized: bool = False) -> int:
+def main(minimized: bool = False, close_after: float | None = None) -> int:
     from lab_translator import sessionui
     from .runner import LIFE
     if not FAC.active():
@@ -70,6 +71,7 @@ def main(minimized: bool = False) -> int:
     LIFE.watch_exit(on_exit=end_hosted)
     with_instructions()
     try:
-        return sessionui.main(make_session, Panel(), close_extra=end_hosted, minimized=minimized)
+        return sessionui.main(make_session, Panel(), close_extra=end_hosted, minimized=minimized,
+                              close_after=close_after)
     finally:
         end_hosted()

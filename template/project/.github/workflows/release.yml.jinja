@@ -1,7 +1,7 @@
 # On a version tag (YYYY.MM.DD.N): the tests, then {{ tool }}'s own labt-client, built from client_tools/{{ tool }}.json by
 # labt's reusable workflow, tested on Linux, macOS and Windows and attached to the tag's release
 # (labt-client-{{ tool }}.mcpb, labt-client-{{ tool }}-setup.exe, install-labt-client-{{ tool }}.sh, the programs).
-# The client job's @tag is the labt that pyproject.toml pins: move them together.
+# The client job builds the labt that pyproject.toml pins (client.yml@client-v1: moving the pin is pyproject.toml alone).
 # And the Windows installer of the instrument PC ({{ tool }}-setup-<version>.exe): built, installed silently on a clean
 # Windows runner, tried on the simulator (the bridge, a request), updated over a running bridge, uninstalled, and
 # attached to the same release. From instront's (labt 2026.12.10.22), itself from dsxt's. By hand: Actions > release >
@@ -141,6 +141,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "no round trip through the bridge" }
           & "$dir\bin\{{ tool }}.cmd" validate "$dir\examples\studies.json" | Out-File -Encoding utf8 validate.json
           if ($LASTEXITCODE -ne 0) { Get-Content validate.json; throw "the examples do not validate" }
+          # a check that expects a refusal looks for the refusal's text, not only a failing exit code: a crash fails
+          # too (ftirt: a refused second session's check passed three releases while the check itself crashed)
+          '{"bad": {"kind": "jump"}}' | Out-File -Encoding ascii bad.json
+          $v = & "$dir\bin\{{ tool }}.cmd" validate bad.json | Out-String
+          if ($LASTEXITCODE -eq 0 -or -not ($v -match "kind 'jump' is not one of")) { $v; throw "an invalid study was not refused with its reason" }
           '{"settle": {"kind": "wait", "seconds": 1}}' | Out-File -Encoding ascii studies.json
           $r = & "$dir\bin\{{ tool }}.cmd" run studies.json | Out-String | ConvertFrom-Json
           if (-not $r.ok) { $r | ConvertTo-Json -Depth 6; throw "run refused" }
@@ -203,7 +208,7 @@ jobs:
 
   client:
     needs: tests
-    uses: feranick/lab_translator/.github/workflows/client.yml@{{ labt_version }}
+    uses: feranick/lab_translator/.github/workflows/client.yml@client-v1   # builds the labt pyproject.toml pins
     permissions:
       contents: write
     with:

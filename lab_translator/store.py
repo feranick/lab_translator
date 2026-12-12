@@ -28,14 +28,25 @@ def read_json(path, default=None, busy_s: float = 1.0):
 def write_json(path, obj, mode: int | None = None) -> None:
     """Atomic: a unique temporary file beside it (mkstemp: two threads or processes never share one), then replaced
     (a reader never sees half a file); retried while Windows lets a reader hold the old file for a moment."""
+    write_bytes(path, json.dumps(obj, indent=1, default=str).encode("utf-8"), mode)
+
+
+def write_text(path, text: str, mode: int | None = None) -> None:
+    """Atomic, as write_json: any text file another process reads (a state file in live\\)."""
+    write_bytes(path, text.encode("utf-8"), mode)
+
+
+def write_bytes(path, data: bytes, mode: int | None = None) -> None:
+    """Atomic, as write_json: any file another process reads, such as a reference shared through live\\ (ftirt's
+    background spectrum: a reader in another process must never see half of it)."""
     import tempfile
     import time
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(obj, f, indent=1, default=str)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         if mode is not None:
             os.chmod(tmp, mode)
         for i in range(20):

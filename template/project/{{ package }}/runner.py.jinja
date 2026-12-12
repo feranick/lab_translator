@@ -1,9 +1,11 @@
 """runner.py: one request, in its own process (`{{ tool }} run-request <folder>`), started detached by api.run_studies.
 
-In order: take the instrument (labt's lock: one request at a time, whoever's), read the instrument as it is, ask the
-go-ahead once for every study that needs it (a person allows it, or those studies are skipped), run the studies with
-STOP looked for between and inside them, and, however it ended, put the set-up back, let go of the instrument and
-write the end (state.json, the usage line). The heartbeat (runner.json) says it is alive.
+In order: take the instrument (labt's lock: one request at a time, whoever's), read it as it is (refused while the
+software shows a dialog: a command could go into it), ask the go-ahead once for every study that needs it (a person
+allows it, or those studies are skipped), run the studies with STOP looked for between and inside them, and, however
+it ended, put the set-up back, read everything again and report what still differs from before (`left_changed`:
+the software's own stop may change more than {{ tool }} set: ftirt's open Collect window, its range left at 5500), let
+go of the instrument and write the end (state.json, the usage line). The heartbeat (runner.json) says it is alive.
 
 TEMPLATE: the studies' own work is `KIND_RUNNERS`; keep a study's result to what was read back from the instrument.
 """
@@ -15,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-from lab_translator import goahead, procs
+from lab_translator import goahead, procs, statecompare
 from lab_translator import requests as R
 from lab_translator.lifecycle import Lifecycle
 from lab_translator.lock import InstrumentLock
@@ -38,7 +40,12 @@ def _move(inst, study, stopped) -> dict:
     return inst.move(study["to_mm"], stopped)
 
 
-KIND_RUNNERS = {"wait": _wait, "move": _move}          # TEMPLATE: one function per kind
+def _diagnostics(inst, study, stopped) -> dict:
+    """The admin's, read only: everything the software shows, and its open dialogs."""
+    return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
+
+
+KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics}       # TEMPLATE: one function per kind
 
 
 def _heartbeat(f: Path, done: threading.Event) -> None:
@@ -57,7 +64,7 @@ def run(folder) -> dict:
     done = threading.Event()
     threading.Thread(target=_heartbeat, args=(f, done), daemon=True).start()
     lock = InstrumentLock(config.lock_path())
-    t0, acquisition, state, error, before, inst, go = time.time(), 0.0, "failed", None, {}, None, None
+    t0, acquisition, state, error, before, inst, go = time.monotonic(), 0.0, "failed", None, {}, None, None
     try:
         R.set_state(f, state="running", stage="taking the instrument", studies=len(order))
         busy = lock.take(req["id"], {"tool": "{{ tool }}"})
@@ -68,9 +75,14 @@ def run(folder) -> dict:
             raise Refused("the profile was not reviewed by a person: `{{ tool }} profile show`, then "
                           "`{{ tool }} profile set reviewed true`")
         inst = instrument.connect()
-        before = inst.status()
-        if not before.get("reachable"):
-            raise Refused(f"{{ title }} cannot be reached: {before.get('why')}")
+        now = inst.status()
+        if not now.get("reachable"):
+            raise Refused(f"{{ title }} cannot be reached: {now.get('why')}")
+        dialogs = [] if all(studies[n].get("kind") in S.ADMIN_KINDS for n in order) else inst.dialogs()
+        if dialogs:
+            raise Refused(f"{{ software }} shows {', '.join(repr(d) for d in dialogs)}: close "
+                          f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
+        before = inst.snapshot()
         moving = [n for n in order if studies[n].get("kind") in S.GO_AHEAD_KINDS]
         if moving:
             R.set_state(f, stage="waiting for the go-ahead")
@@ -94,32 +106,47 @@ def run(folder) -> dict:
                     break
                 continue
             R.set_state(f, stage="running", study=name, study_index=i + 1)
-            t = time.time()
+            t = time.monotonic()
             try:
                 res = KIND_RUNNERS[s["kind"]](inst, s, stopped)
-                R.write_result(f, name, {"complete": True, "seconds": round(time.time() - t, 2), **res})
+                R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
             except instrument.Stopped as ex:
-                R.write_result(f, name, {"complete": False, "stopped": str(ex), "seconds": round(time.time() - t, 2)})
+                R.write_result(f, name, {"complete": False, "stopped": str(ex),
+                                         "seconds": round(time.monotonic() - t, 2)})
                 state = "stopped"
                 break
+            except Exception as ex:                 # this study's error in its own result; the request ends
+                R.write_result(f, name, {"complete": False, "error": f"{type(ex).__name__}: {ex}"[:1000],
+                                         "seconds": round(time.monotonic() - t, 2)})
+                raise
             finally:
-                acquisition += time.time() - t
+                acquisition += time.monotonic() - t
     except Refused as ex:
         state, error = "refused", str(ex)
     except Exception as ex:  # noqa: BLE001 - the request ends; the set-up is still put back
         state, error = "failed", f"{type(ex).__name__}: {ex}"
         traceback.print_exc()
     finally:
-        restored = None
+        restored, left = None, {}
         if inst is not None and before:
             try:
                 restored = inst.restore(before)
             except Exception as ex:  # noqa: BLE001
                 restored = {"error": f"{type(ex).__name__}: {ex}"}
+            try:                                    # what still differs, whoever changed it
+                left = statecompare.changes(before, inst.snapshot(), ignore=inst.VOLATILE)
+            except Exception as ex:  # noqa: BLE001
+                left = {"(could not read it again)": [None, f"{type(ex).__name__}: {ex}"[:200]]}
         lock.release(req["id"])
+        why = {"refused": error, "failed": error, "stopped": "STOP"}.get(state) or state
+        for n in order:                             # every study has a result: a chat tells "never started" from
+            if not R.result(f, n):                  # "lost" (ftirt 2026.12.12.4)
+                R.write_result(f, n, {"complete": False, "skipped": f"not started: {why}"})
         stop = R.cancelled(f)
         R.set_state(f, state=state, stage=None, error=error, restored=restored,
-                    stopped_from=(stop or {}).get("by"), seconds=round(time.time() - t0, 1))
+                    stopped_from=(stop or {}).get("by"), seconds=round(time.monotonic() - t0, 1),
+                    **({"left_changed": left, "left_changed_said": "still different on {{ title }} from before the "
+                        "request: " + statecompare.said(left)} if left else {}))
         done.set()
         try:
             from .facility import FAC

@@ -13,8 +13,9 @@ files in its folder (config.bridge_dir()). GUIDE.md, "Finding the control surfac
   {{ tool }} bridge status | ping         its heartbeat | one round trip through it
   {{ tool }} bridge [--sim]               the bridge alone, in this console: tests and diagnosis
 
-It serves `ping` (a round trip, nothing touched) and `status` (`Instrument.status()`, read in the bridge's
-session) from the first day, on the simulator too, so the installer, the start from SSH and the round trip are tried
+It serves `ping` (a round trip, nothing touched), `status` and `snapshot` (read in the bridge's session, from
+`instrument.local()`: never `connect()`, which in a bridge translator is this bridge) from the first day, on the
+simulator too, so the installer, the start from SSH and the round trip are tried
 before the instrument's own verbs exist. TEMPLATE: when the probes show the instrument's software answers only in its
 desktop session, add its verbs to `verbs()` (tier 0 reads, 1 sets, 2 moves; an allowance each) and have
 `instrument.py`'s real `Instrument` call them through `Link`; `info()` says how the instrument is, for the heartbeat
@@ -44,10 +45,37 @@ def verbs() -> dict:
         return {"pong": time.time(), "version": __version__, "mode": config.mode()}
 
     def status(ctx):
-        return instrument.connect().status()
+        st = instrument.local().status()                # local: connect() would call this bridge (instront)
+        ctx.publish(st)                                 # the session window has it at once
+        return st
+
+    def snapshot(ctx):
+        return {"snapshot": instrument.local().snapshot(), "dialogs": instrument.local().dialogs()}
 
     return {"ping": bridge.Verb(ping, 5, tier=0, doc="a round trip: nothing touched"),
-            "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session")}
+            "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session"),
+            "snapshot": bridge.Verb(snapshot, 60, tier=0, doc="everything readable, and the software's dialogs")}
+
+
+def dialogs() -> list:
+    """The software's open dialogs, for the bridge's refusal of tier 1-2 verbs (labt) and the heartbeat."""
+    from . import instrument
+    try:
+        return instrument.local().dialogs()
+    except (RuntimeError, NotImplementedError):          # not connected yet (TEMPLATE): nothing to refuse for
+        return []
+
+
+WATCH_S = 5.0                   # how often the watcher reads the instrument while the bridge is idle
+
+
+def watch() -> dict:
+    """What the session window shows of the instrument, read every WATCH_S by labt's watcher on its own thread,
+    only while no verb runs (instront's Watch). TEMPLATE: the values a person at the PC watches (the software's
+    state, live readings with their units); a verb that reads them anyway publishes them (ctx.publish), so the window
+    stays live during a request."""
+    from . import instrument
+    return instrument.local().status()
 
 
 def info() -> dict:
@@ -55,8 +83,8 @@ def info() -> dict:
     which never calls the instrument itself). Never a verb: it would wait behind a running one and leave the heartbeat
     stale. TEMPLATE: what the last verb found (kept by the verbs), or a check that cannot block."""
     if config.simulated():
-        return {"reachable": True, "why": "simulated"}
-    return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)"}
+        return {"reachable": True, "why": "simulated", "dialogs": dialogs()}
+    return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)", "dialogs": dialogs()}
 
 
 def make(sim: bool | None = None, kind: str = "console"):
@@ -65,15 +93,17 @@ def make(sim: bool | None = None, kind: str = "console"):
         import os
         os.environ["{{ prefix }}_MODE"] = "sim"
     folder = config.bridge_dir()
-    return bridge.Bridge("{{ tool }}", verbs(), folder, version=__version__, info=info,
-                         mode="sim" if config.simulated() else "instrument", kind=kind)
+    return bridge.Bridge("{{ tool }}", verbs(), folder, version=__version__, info=info, dialogs=dialogs,
+                         watch=watch, every_s=WATCH_S, mode="sim" if config.simulated() else "instrument", kind=kind)
 
 
 def host():
     """The bridge as the session window hosts it (labt's bridge.Host): ending waits for a running request."""
     from lab_translator import bridge
     from lab_translator.lock import InstrumentLock
-    return bridge.Host(make(kind="session"), holding=lambda: InstrumentLock(config.lock_path()).holder())
+    from . import instrument
+    return bridge.Host(make(kind="session"), holding=lambda: InstrumentLock(config.lock_path()).holder(),
+                       on_end=instrument.close)          # what local() held, released once the bridge stopped
 
 
 def serve(sim: bool | None = None, out=print) -> int:

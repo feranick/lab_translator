@@ -149,11 +149,12 @@ def stop_request(panel, request, shown: dict) -> str:
     return _told(rv, "STOP sent")
 
 
-def main(s_or_factory, panel, close_extra=None, minimized: bool = False) -> int:
+def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_after: float | None = None) -> int:
     """The window for a session (or a function that makes one: its refusal shown in a dialog). close_extra: called
     once the window closes (dsxt: what else the process serves). minimized: opened as an icon on the taskbar (a
     translator's session at log-in: ftirt E3, 2026-12-12, a full window at every log-in without it; the shortcut's
-    own SW_SHOWMINIMIZED is ignored by Tk)."""
+    own SW_SHOWMINIMIZED is ignored by Tk). close_after: the session ends after that many seconds, without asking
+    (tests: instront 2026-12-12, a test session on a facility PC never ended)."""
     import base64
     import threading
     import tkinter as tk
@@ -362,6 +363,8 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False) -> int:
     draw_line()
     if minimized:
         root.iconify()
+    if close_after:
+        root.after(int(float(close_after) * 1000), lambda: finish(f"ended after {close_after:g} s (a test)"))
     refresh()
     root.mainloop()
     return 0
@@ -518,7 +521,7 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
     def finish():
         """After STOP: the request puts the set-up back through this bridge and lets the instrument go; then the
         bridge stops (dsxt H7, 2026-12-09: stopping it at once left the set-up unrestored)."""
-        if host.holding and host.holding() and time.time() - state["t0"] < END_WAIT_S:
+        if host.holding and host.holding() and time.monotonic() - state["t0"] < END_WAIT_S:
             root.after(500, finish)
             return
         host.stop()
@@ -531,7 +534,7 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
                 t0["title"], f"Request {state['req']} is running. Stop it and end the session? The set-up is put "
                              "back first."):
             return
-        state["t0"] = time.time()
+        state["t0"] = time.monotonic()
         if state["req"]:
             stop()
         finish()

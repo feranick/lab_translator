@@ -332,7 +332,11 @@ def connect_text(tool: str, package: str, entry: dict, python=None, on_path: boo
             "entries already there). The account is the one that ran this: use the name you log in with over SSH\n"
             "(OpenSSH Server on, your SSH key in that account's authorized_keys; an administrator account:\n"
             "C:\\ProgramData\\ssh\\administrators_authorized_keys)." + (f" {needs}" if needs else "") + "\n"
-            "Quit the Claude app completely and open it again: the tools appear in chats started after that.\n\n"
+            f"Replace any older \"{tool}\" entry: one that names a python.exe (a pip install, before this setup) "
+            "starts a\nPython the setup does not update, and its tools vanish once that Python is gone (ftirt, "
+            "2026-12-11).\n"
+            "Quit the Claude app completely and open it again: the tools appear in chats started after that, and again\n"
+            "after each update of this PC's setup (it ends the running server; the app does not always reconnect).\n\n"
             f"On the PC itself, the entry is {{\"mcpServers\": {{\"{tool}\": {{\"command\": \"{tool}-mcp\"}}}}}}.\n\n"
             + check + json.dumps(entry, indent=2) + "\n")
 

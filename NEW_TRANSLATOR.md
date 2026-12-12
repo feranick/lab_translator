@@ -135,12 +135,20 @@ The generated project already has everything that gets the translator onto the i
 it: the Windows installer (`installer/`, and the `installer` job of `.github/workflows/release.yml`), the session
 window with the bridge (step 7), the Claude app's entry over SSH (`<tool> connect`), the facility pieces (`<tool>
 admin init`, the admin page, users' sessions) and the release workflow. Set it up now, on the simulator, before any
-work on the instrument (ftirt, 2026-12-11: built after the phases, it would have saved most of them):
+work on the instrument.
 
-- every test after this runs from a chat on your own computer (over SSH) or at the PC over Remote Desktop, with the
-  session window showing the bridge, the request, the go-ahead and STOP;
+**It is the test loop.** Once the setup, the chat over SSH, the session window and the go-ahead in the chat work, a
+fix-and-check cycle is about 15 minutes: one commit command, the release workflow builds the setup, it is installed
+over Remote Desktop, the fix is tried from the chat. instront went from generated to phases passed at the instrument
+in 12 versions over about 40 hours, each reaching the PC as one setup; ftirt ran whole phases (its F1-F9) from the
+chat at night with no one at the instrument. Without it, every test is a person typing at the PC (ftirt's phases 1-4,
+before it had the setup: the slowest part of it). Also:
+
 - each version reaches the PC as one setup, which ends what runs and puts the instrument back first;
-- the release workflow's Windows runner finds platform bugs before the PC does (ftirt: two).
+- the release workflow's Windows runner finds platform bugs before the PC does (ftirt: two);
+- **one install path on the PC, from day one**: never `pip install` the project there, not even for a probe (step 8's
+  probes ship with the setup: `<tool> probe`). ftirt's early pip install stayed in the Claude app's entry
+  (`python.exe -m <package>.mcp_server`); once the setup replaced that Python, the tools vanished without a word.
 
 1. Tag the first push (the version in `<package>/__init__.py`; a later fix is the next `.N`):
    ```
@@ -153,10 +161,18 @@ work on the instrument (ftirt, 2026-12-11: built after the phases, it would have
 2. At the instrument PC, as an Administrator: run the setup (`INSTALL.md`: the setup installs it with the other
    guides). Then Start > `<tool>` > `<tool>` session: the window opens with its bridge (step 7).
 3. The chat: `<tool> connect` at the PC prints the Claude app's entry for your own computer (`<tool>-mcp` over SSH)
-   and the command that checks it. Add it to the Claude app there; with `<PREFIX>_MODE=sim` set for the account (or
-   in the entry's `env`), run `examples/studies.json` from the chat and answer the go-ahead in the session window.
-4. The facility, if the PC is shared: `<tool> admin init` (or the setup's choice), then `<tool> admin`; a user's
-   session paired from another computer, as in step 11. It can wait, but it costs little now.
+   and the command that checks it; it replaces any older entry. With `<PREFIX>_MODE=sim` set for the account (or in
+   the entry's `env`), run `examples/studies.json` from the chat. **After each install, reconnect the entry** (quit
+   the Claude app and open it again): the setup ends `<tool>-mcp`, and the app does not always reconnect.
+4. **The go-ahead in the chat, for development:** `operator.chat_answers` in the profile (`<tool> profile`), so the
+   person in the chat answers it, instead of a click at the PC over Remote Desktop for every move. It is the
+   instrument's setting: decide, before users arrive, whether it stays on (a person must still be able to see the
+   instrument when they answer).
+5. **The facility, now, not later:** `<tool> admin init` (or the setup's choice), the profile reviewed (`<tool>
+   profile show`, then `<tool> profile set reviewed true`: the first chat request is refused until then), `<tool>
+   admin`, and a user's session paired from another computer (step 11). The pairing window exists only after `admin
+   init`; without it the session window looks unfinished (ftirt E4). If users' computers cannot reach the PC by its
+   name, set the address they can reach on the admin page ("For users").
 
 The instrument's own steps at install time (its software where the translator expects it, a helper built against it)
 join `instrument_checks` in `<package>/winsetup.py`; `TEMPLATE:` in `installer/` marks the rest (`GUIDE.md` section 8).
@@ -178,9 +194,13 @@ set-up back. On a facility PC the same window also pairs users' chats. The gener
 <tool> bridge ping             # one round trip
 ```
 
-`ping` answers from the start; `status` answers once `instrument.py`'s `connect()` returns the real instrument (until
-then its answer is the error that says so). Leaving the PC: lock the screen or disconnect; logging off ends the
-session, its bridge and the instrument's software.
+`ping` answers from the start; `status` and `snapshot` answer once `instrument.py`'s `local()` returns the real
+instrument (until then their answer is the error that says so). The bridge's verbs call `local()`, never `connect()`:
+in a bridge translator `connect()` is the bridge itself (instront). labt's watcher reads the instrument every few
+seconds while the bridge is idle (`bridge.watch`), and a verb publishes what it reads (`ctx.publish`), so the window
+shows it live without calling it. While the software shows a modal dialog (OMNIC's "Smart Accessory Change"), the
+bridge refuses every verb that changes anything and names the dialog (`Instrument.dialogs()`). Leaving the PC: lock
+the screen or disconnect; logging off ends the session, its bridge and the instrument's software.
 
 Write the probes of step 8 as bridge verbs when they need the desktop session (`<package>/bridge.py`). If they work
 over SSH too (an SDK like phnt's PyPhenom), the bridge is not needed: `bridge.py` says what to remove; the session
@@ -193,8 +213,15 @@ window stays (the request, the go-ahead and STOP at the PC).
 - Write `planning.md` section 1 ("The control surface"): what the instrument's software offers, in the order
   `GUIDE.md` section 3 gives: **an SDK or API first** (phnt: PyPhenom), **then the software's own scripting** (ls6t:
   LabSpec's), **its user interface only as the last resort** (dsxt: UI Automation of DSX-BSW, which cost most).
-- **Probe before you build:** small scripts in `tools/` that read one value, then set one value and read it back, run
-  at the instrument. Record what each returned, with the date.
+- **Probe before you build, with the tool itself:** `<tool> probe` prints, as JSON, everything `Instrument.snapshot()`
+  reads (through the bridge when one runs; `--direct` from its own process, refused while a bridge holds the
+  software: some APIs take one client at a time, as Bluehill's). It ships with the setup, so at the PC a probe is "run
+  it, paste the output" (instront); extend `snapshot()` as you learn the software. Record what each returned, with
+  the date.
+- **Rebuild the simulator from the first probe:** make `Simulated` return exactly what the probe returned (names,
+  units, error shapes: instront's simulator said "Kilonewtons", Bluehill "KiloNewtons").
+- **Screenshots** of the software's own screens at each probe and each test: they settle more than any log (ftirt:
+  the gain list, Collect Sample's greyed Add, the range at 5500).
 - **Where the probes must run:** run them over SSH first; if they work only on the PC's desktop (UI Automation, DDE,
   an API that attaches to the running program), they become verbs of the bridge (step 7; `GUIDE.md` section 3).
 
@@ -205,12 +232,12 @@ short:
 
 | File | What to do |
 |---|---|
-| `<package>/instrument.py` | the few verbs the translator needs (status, the measurements, the moves, STOP, put the set-up back), each reading back what it did; `connect()` returns the real instrument. Keep `Simulated` in step: the same verbs, plausible values |
-| `<package>/studies.py` | the study kinds a person will ask for, replacing `wait` and `move`: their keys and units, an example each, a check per key that says the fix, a time estimate; which kinds need the go-ahead, and its question |
+| `<package>/instrument.py` | the few verbs the translator needs (status, the measurements, the moves, STOP, put the set-up back), each reading back what it did; `snapshot()` (everything readable: diagnostics, the probe, and the runner's before/after comparison), `dialogs()` (the software's open dialogs), `VOLATILE` (what changes by itself); `local()` and `connect()`. Keep `Simulated` in step: the probe's own values |
+| `<package>/studies.py` | the study kinds a person will ask for, replacing `wait` and `move`: their keys and units, an example each, a check per key that says the fix, a time estimate; which kinds need the go-ahead, and its question. **Read-only kinds first** (step 10); keep `diagnostics` (the admin's, read only) |
 | `<package>/runner.py` | one function per kind in `KIND_RUNNERS` |
 | `<package>/profile.py` | the instrument's own limits (a person who knows the instrument sets them: `reviewed: true`) |
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
-| `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it |
+| `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it; keep the reporting rules (the software's units and words, a cause never guessed, nothing about the software it was not told) |
 | `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
 | `<package>/session.py`, `<package>/bridge.py` | what a person at the PC sees of the instrument in the session window: `bridge.info()` puts it in the bridge's heartbeat, `Panel.rows` shows it (never a call to the instrument from the window: `GUIDE.md` section 3) |
 | `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
@@ -228,14 +255,26 @@ short:
 
 `GUIDE.md` section 7. Run them through what step 6 set up: a new version installed with its setup, the requests from a
 chat (over SSH, or at the PC over Remote Desktop), the go-ahead and STOP in the session window; commands typed at the
-PC only for what a phase checks by hand. Write each phase's tests down before running them (dsxt's `TESTING.md` is the model: what to do,
-what to look at, what counts as passed), and record every finding in `planning.md` and `CHANGELOG.md` with the date
-and the request id.
+PC only for what a phase checks by hand. Write each phase's tests down before running them in `TESTING.md` (dsxt's is
+the model: what to do, what to look at, what counts as passed), with a **"remote?" column**: whether the test needs a
+person at the instrument (ftirt did the remote ones over Remote Desktop in batches; only its laser check, with the
+accessory out, needed someone there). Record every finding in `planning.md` and `CHANGELOG.md` with the date and the
+request id, and **make each one simulator behaviour and a test that fails without its fix** (ftirt: the open Collect
+window reproduced in the simulator): the simulator stays honest and the fix stays fixed.
 
-1. Reading only: every value the translator reads, compared with the instrument's own screen.
-2. Settings without motion: set, read back, put back.
-3. The first motion, with a person at the instrument: the go-ahead, STOP during the move, the set-up put back.
-4. A chat in single mode (`<tool>-mcp` on the PC, or over SSH).
+Ship a **read-only first version**: kinds that only read (instront: channels, results tables), no go-ahead kinds.
+Then the installer, the session window, the facility, pairing and the chat are tried on the real instrument with
+nothing able to move (instront ran phases 1, 4 and 5 with the frame disabled). The order:
+
+1. Reading only: every value the translator reads, compared with the instrument's own screen: from the chat, the
+   admin's `diagnostics` beside a screenshot of the software (ftirt found every bench item in one request).
+2. **The chat on reading, right after** (single mode, then a facility session): it finds what no unit test does, all
+   in what the chat says (instront: kN converted to N, a cause guessed for an error the vendor's log explained
+   otherwise, steps in Bluehill invented and given as instructions, a format minimum the instrument cannot meet).
+   Fix the instructions' wording, not only the code.
+3. Settings without motion: set, read back, put back.
+4. The first motion, with a person at the instrument: the go-ahead, STOP during the move, the set-up put back, and
+   what the request left changed (`left_changed`: the software's own stop can change more than the translator set).
 5. The facility (step 11): an admin's policy, a user's session paired from another computer, two accounts.
 
 ## 11. The facility
@@ -261,8 +300,10 @@ setup.
 
 - **The template's later changes:** commit everything first, then `copier update` in the repository; resolve any
   conflicts where you changed the same lines.
-- **A newer labt:** move the pin in `pyproject.toml` and the `client.yml@<tag>` in `.github/workflows/release.yml`
-  together, then `python installer/labt.py install` and the tests. labt's `CHANGELOG.md` says what changed.
+- **A newer labt:** move the pin in `pyproject.toml`, then `python installer/labt.py install` and the tests. The
+  release's client job (`client.yml@client-v1`) builds the labt that pin names, so the workflow file stays as it is
+  (a translator generated before labt 2026.12.12.4 changes its `client.yml@<tag>` to `@client-v1` once). labt's
+  `CHANGELOG.md` says what changed.
 - **What you learn** that every translator would need: say so in labt (an issue, or its `planning.md`); the template
   or `GUIDE.md` takes it in, and the next translator starts with it.
 
@@ -281,11 +322,11 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 - [ ] 3. Project generated; `.copier-answers.yml` committed
 - [ ] 4. The tests pass; the examples run from the command line and from a chat, on the simulator
 - [ ] 5. First push; the tests workflow green on Linux and Windows
-- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator
+- [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator, with the go-ahead answered in the chat; `admin init` and the profile reviewed
 - [ ] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers
 - [ ] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
 - [ ] 9. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
-- [ ] 10. Phases 1-5 passed at the instrument, each recorded
+- [ ] 10. A read-only version first; phases 1-5 passed at the instrument (reading, the chat on reading, settings, motion, the facility), each recorded, each finding a simulator behaviour with its test
 - [ ] 11. `<tool> admin init` on the instrument PC; a session paired from a user's computer
 - [ ] 12. A release for users; `labt-client-<tool>` on it
 

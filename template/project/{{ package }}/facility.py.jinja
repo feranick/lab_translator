@@ -71,6 +71,15 @@ class _LazyTools:
         return self._get().call(name, args)
 
 
+def _kind_errors(name: str, study, kinds, user: str):
+    """labt's hook for a facility user's study: the admin's kinds (diagnostics) are never a user's, whatever the
+    policy lists (ftirt, Nicola 2026-12-11); every other kind follows labt's rule (None)."""
+    k = study.get("kind") if isinstance(study, dict) else None
+    if k in studies.ADMIN_KINDS:
+        return [f"{name}: kind '{k}' is the instrument admin's only: ask the instrument's admin"]
+    return None
+
+
 INSTRUMENT = Instrument(
     tool="{{ tool }}", title="{{ title }}", prefix="{{ prefix }}", port={{ port }}, version=__version__,
     repo="{{ repo }}",                                      # its releases hold labt-client-{{ tool }}
@@ -80,7 +89,7 @@ INSTRUMENT = Instrument(
     live_names=("lock.json", "lock.json.lock", "sim_lock.json", "sim_lock.json.lock"),
     init_skip=("lock.json", "lock.json.lock", "sim_lock.json", "sim_lock.json.lock"),     # a lock is not carried
     tools=_LazyTools(), instrument_name=lambda: "{{ instrument_name }}",
-    lock_holder=_holder, cancel=_cancel, reach_check=_reach)
+    lock_holder=_holder, cancel=_cancel, reach_check=_reach, kind_errors=_kind_errors)
 FAC = Facility(INSTRUMENT)
 
 

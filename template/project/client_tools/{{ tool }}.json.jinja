@@ -16,13 +16,28 @@
  },
  {
   "name": "validate_studies",
-  "description": "Static checks of {name: study}: {ok, studies: {name: {ok, kind, errors (each says the fix), estimate_s}},\norder, minutes, errors}.",
+  "description": "Static checks of {name: study}: {ok, studies: {name: {ok, kind, errors (each says the fix), estimate_s}},\norder, minutes, errors}. order: the names in the order they run (as run_studies').",
   "inputSchema": {
    "properties": {
     "studies": {
      "additionalProperties": true,
      "title": "Studies",
      "type": "object"
+    },
+    "order": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Order"
     }
    },
    "required": [
@@ -43,13 +58,28 @@
  },
  {
   "name": "run_studies",
-  "description": "Validate {name: study} and start the request in its own process; returns within wait_s (<= 45) with the\nrequest id and its progress (or awaiting_confirmation, or the refusal with every error).",
+  "description": "Validate {name: study} and start the request in its own process; returns within wait_s (<= 45) with the\nrequest id and its progress (or awaiting_confirmation, or the refusal with every error). order: the names in the\norder they run; give it whenever the order matters: the names may reach {{ tool }} sorted alphabetically, and\nwithout order they run as they arrive.",
   "inputSchema": {
    "properties": {
     "studies": {
      "additionalProperties": true,
      "title": "Studies",
      "type": "object"
+    },
+    "order": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Order"
     },
     "wait_s": {
      "default": 40,
