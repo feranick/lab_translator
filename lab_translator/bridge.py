@@ -313,14 +313,20 @@ class Host:
         return True
 
     def serving(self) -> bool:
-        return self.thread is not None and self.thread.is_alive()
+        return self.thread is not None and self.thread.is_alive() and not self.bridge.stopped.is_set()
+
+    def _joined(self, ok: bool) -> bool:
+        """The heartbeat says stopped a moment before the serving thread returns: wait for it (labt 2026.12.12.1)."""
+        if self.thread is not None:
+            self.thread.join(5.0)
+        return ok
 
     def stop(self, timeout: float = 5.0) -> bool:
-        return self.bridge.stop_and_wait(timeout) if self.thread is not None else True
+        return self._joined(self.bridge.stop_and_wait(timeout)) if self.thread is not None else True
 
     def end_when_free(self, timeout: float = END_WAIT_S) -> bool:
         """A running request first puts the set-up back through this bridge (up to timeout), then the bridge stops."""
-        return self.bridge.end_when_free(self.holding, timeout) if self.thread is not None else True
+        return self._joined(self.bridge.end_when_free(self.holding, timeout)) if self.thread is not None else True
 
     def ask_other_to_raise(self) -> None:
         store.write_json(self.folder / RAISE, {"pid": os.getpid(), "time": time.time()})

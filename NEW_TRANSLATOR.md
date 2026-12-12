@@ -212,7 +212,7 @@ short:
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
 | `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it |
 | `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
-| `<package>/session.py` | `Panel.rows`: what a person at the PC sees of the instrument in the session window |
+| `<package>/session.py`, `<package>/bridge.py` | what a person at the PC sees of the instrument in the session window: `bridge.info()` puts it in the bridge's heartbeat, `Panel.rows` shows it (never a call to the instrument from the window: `GUIDE.md` section 3) |
 | `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
 | `installer/`, `INSTALL.md` | what the installer does for this instrument (step 6) |
 | `.github/workflows/release.yml` | the client's title and keywords; the installer job's request on the simulator, with the instrument's kinds |

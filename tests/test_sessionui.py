@@ -134,3 +134,10 @@ def test_bridge_line_and_log_tail(tmp_path):
     (tmp_path / "bridge.log").write_text("".join(f"line {i}\n" for i in range(10)))
     assert sessionui.log_tail(tmp_path) == [f"line {i}" for i in range(4, 10)]
     assert sessionui.log_tail(tmp_path / "none") == []
+
+
+def test_the_facility_window_can_open_minimized():
+    """A translator's session at log-in (ftirt E3, 2026-12-12): labt's facility window took no `minimized`."""
+    import inspect
+    assert inspect.signature(sessionui.main).parameters["minimized"].default is False
+    assert inspect.signature(sessionui.single).parameters["minimized"].default is False

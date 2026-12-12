@@ -17,6 +17,11 @@ body is the view's "request" dict the window was showing when the button was pre
 so any key the panel put there (ls6t's question "seq") comes back and the panel answers only that question; a
 stop/answer without body is called without it. A dict returned with "ok" false: its "error" shows on the window.
 
+**`panel.view()` must never wait** (ftirt 2026.12.11.48: the whole desktop slowed down): it runs on the window's thread
+every second, in the process that also serves the bridge. No verb, no call to the instrument or its software (DDE,
+UI Automation, an SDK), no network: what it shows comes from files (the bridge's heartbeat, whose `instrument` is
+what the translator's `bridge.info` found; the request's folder) or a cache another thread fills.
+
 Single mode (not a facility PC; labt 2026.12.10.23): `single_main(host, panel, ...)`, the window of the bridge the
 session hosts (bridge.Host): the bridge, the translator's rows, the request with Yes / No and STOP, the last steps,
 End session, Always on top; `single_texts` is what it shows, tested without a display. The facility window hosts the
@@ -144,9 +149,11 @@ def stop_request(panel, request, shown: dict) -> str:
     return _told(rv, "STOP sent")
 
 
-def main(s_or_factory, panel, close_extra=None) -> int:
+def main(s_or_factory, panel, close_extra=None, minimized: bool = False) -> int:
     """The window for a session (or a function that makes one: its refusal shown in a dialog). close_extra: called
-    once the window closes (dsxt: what else the process serves)."""
+    once the window closes (dsxt: what else the process serves). minimized: opened as an icon on the taskbar (a
+    translator's session at log-in: ftirt E3, 2026-12-12, a full window at every log-in without it; the shortcut's
+    own SW_SHOWMINIMIZED is ignored by Tk)."""
     import base64
     import threading
     import tkinter as tk
@@ -353,6 +360,8 @@ def main(s_or_factory, panel, close_extra=None) -> int:
         timer["id"] = root.after(1000, refresh)
 
     draw_line()
+    if minimized:
+        root.iconify()
     refresh()
     root.mainloop()
     return 0

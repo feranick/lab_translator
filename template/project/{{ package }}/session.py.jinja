@@ -17,7 +17,7 @@ from lab_translator import goahead
 from lab_translator import requests as R
 from lab_translator.lock import InstrumentLock
 
-from . import __version__, api, config, instrument
+from . import __version__, api, config
 
 WHERE = "the session window at the PC"
 
@@ -31,16 +31,25 @@ class Panel:
     answer, close."""
 
     def rows(self) -> list:
-        """{{ title }} now, as [label, text] rows. TEMPLATE: what a person at the PC needs to see of the instrument
-        (its software reachable, busy, a dialog it shows...): read from the bridge's heartbeat (`instrument`, what
-        bridge.info says) rather than a verb, which would wait behind a running one."""
-        try:
-            st = instrument.connect().status()
-            return [["{{ title }}", "reachable" if st.get("reachable") else f"not reachable: {st.get('why')}"]]
-        except Exception as ex:  # noqa: BLE001
-            return [["{{ title }}", f"not reachable: {ex}"]]
+        """{{ title }} now, as [label, text] rows, from the bridge's heartbeat: its `instrument` is what bridge.info
+        found. **Never a call to the instrument here** (nor a verb, nor the network): view() runs on the window's
+        thread every second, in the process that also serves the bridge; ftirt 2026.12.11.48 asked OMNIC from here and
+        slowed the whole desktop, and a verb would wait behind a running one. TEMPLATE: what a person at the PC needs
+        to see of the instrument (its software reachable, busy, a dialog it shows...): bridge.info puts it in the
+        heartbeat (cheaply: what the last verb found), and this shows it."""
+        from lab_translator.bridge import Client
+        c = Client("{{ tool }}", config.bridge_dir())
+        hb = c.heartbeat()
+        if not c.alive(hb)[0]:
+            return [["{{ title }}", "not known: the bridge is not running"]]
+        inst = hb.get("instrument") or {}
+        if inst.get("reachable"):
+            return [["{{ title }}", "reachable" + (f" ({inst['why']})" if inst.get("why") else "")]]
+        return [["{{ title }}", ("not reachable: " if inst.get("reachable") is False else "not checked: ")
+                 + str(inst.get("why") or "")]]
 
     def view(self) -> dict:
+        """What both windows show, every second, on their thread: files only (labt.sessionui: never wait)."""
         out = {"rows": self.rows(), "warnings": [], "request": {}}
         h = holder()
         f = api.STORE.find(h["request"]) if h and h.get("request") else None
@@ -72,6 +81,6 @@ def main(minimized: bool = False, close_after: float | None = None) -> int:
     from .runner import LIFE
     if config.facility_active():                # a facility PC: labt's window (pairing), hosting the same bridge
         from . import facility_session
-        return facility_session.main()
+        return facility_session.main(minimized=minimized)
     return sessionui.single_main(bridge.host(), Panel(), "{{ tool }}", "{{ title }}", __version__, lifecycle=LIFE,
                                  minimized=minimized, close_after=close_after, sim=config.simulated())

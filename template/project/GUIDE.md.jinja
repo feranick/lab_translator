@@ -81,7 +81,10 @@ methods then call the bridge. dsxt's bridge is the one it was taken from; ftirt'
 instrument (`Panel.rows`), the request with its go-ahead question (Yes / No) and STOP, and the last steps; End session
 ends the bridge after a running request has put the set-up back; one window at a time; `{{ tool }} bridge start` over SSH
 opens it, minimized, in the account's desktop. On a facility PC the window is labt's, with pairing, hosting the same
-bridge and showing the same `Panel`. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
+bridge and showing the same `Panel`. **The panel never waits**: its `view()` runs on the window's thread every
+second, in the process that serves the bridge, so it reads files only (the bridge's heartbeat, whose `instrument` is
+what `bridge.info()` found; the request's folder), never the instrument: ftirt 2026.12.11.48 asked OMNIC from there
+and slowed the whole desktop. A windowless bridge (ftirt's first, at log-in) hides what runs and leaves nothing
 at the PC to stop it. When the probes work over SSH too, remove `bridge.py` (it says what goes with it); the session
 window stays.
 

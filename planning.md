@@ -274,6 +274,12 @@ the template's `<tool> session` is that window, or the facility window hosting t
 opens the window. ftirt's second note (the infrastructure before the phases) was 2026.12.10.22's step order; now step 6
 is all of it, including the session window, the chat over SSH and the facility pieces, and the phases run through it.
 
+**The session window never waits (labt 2026.12.12.1; ftirt's planning.md 2.6).** Its panel's `view()` runs on the Tk
+thread every second, in the process that serves the bridge: files only (the bridge's heartbeat, the request's folder),
+never the instrument. .23's template broke its own rule (`Panel.rows` asked `instrument.connect().status()`), as ftirt
+.48 had; fixed before any translator adopted it. Still open from ftirt's 2.6: a request's order lost between a chat
+and the MCP server (note 1: `run_studies(..., order=[...])` in the template and labt-client).
+
 **ls6t's decision (2026-12-10).** Adopted `spawn_detached`, `winsetup` and the lock; kept its request folder (a cost of
 change: its names are read by every tool, the panels, reanalysis, the bench, 166 procedure tests) and its go-ahead
 (an instrument's reason: asked inside LabSpec, where the operator answers). Recorded in the white paper 11.2 and 11.4

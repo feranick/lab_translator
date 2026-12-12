@@ -6,6 +6,9 @@ through session.Panel: {{ title }} now, the bridge, the request with its go-ahea
 The window also hosts the bridge when none serves its folder (ftirt's, from dsxt's): a user who starts a session at the
 PC has the bridge in their own desktop, where their {{ software }} runs. It stops with the session (End session, the
 window closed, the setup's request to end), after a running request has put the set-up back (labt's end_when_free).
+
+The panel's view() runs on the window's thread every second, with the bridge in this process: it reads files only
+(the bridge's heartbeat, the request's folder), never the instrument (labt.sessionui; ftirt 2026.12.11.48).
 """
 from __future__ import annotations
 
@@ -47,7 +50,7 @@ class Panel(session.Panel):
         return rows
 
 
-def main() -> int:
+def main(minimized: bool = False) -> int:
     from lab_translator import sessions, sessionui
     from .runner import LIFE
     if not FAC.active():
@@ -61,6 +64,6 @@ def main() -> int:
         return s
     with_instructions()
     try:
-        return sessionui.main(factory, Panel(), close_extra=end_hosted)
+        return sessionui.main(factory, Panel(), close_extra=end_hosted, minimized=minimized)
     finally:
         end_hosted()

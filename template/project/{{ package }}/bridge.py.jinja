@@ -51,8 +51,9 @@ def verbs() -> dict:
 
 
 def info() -> dict:
-    """How the instrument is, for the heartbeat every few seconds. Never a verb: it would wait behind a running one
-    and leave the heartbeat stale. TEMPLATE: what the last verb found, or a cheap check."""
+    """How the instrument is, for the heartbeat every few seconds; the session window shows it (session.Panel.rows,
+    which never calls the instrument itself). Never a verb: it would wait behind a running one and leave the heartbeat
+    stale. TEMPLATE: what the last verb found (kept by the verbs), or a check that cannot block."""
     if config.simulated():
         return {"reachable": True, "why": "simulated"}
     return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)"}

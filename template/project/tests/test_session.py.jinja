@@ -67,3 +67,23 @@ def test_the_facility_panel_says_where_the_bridge_runs():
     finally:
         facility_session.end_hosted()
     assert not h.serving()
+
+
+def test_the_panel_never_calls_the_instrument(monkeypatch):
+    """view() runs on the window's thread every second, with the bridge in the same process: files only (labt's
+    sessionui; ftirt 2026.12.11.48 slowed the whole desktop by asking its software from here)."""
+    from {{ package }} import instrument
+
+    def no(*a, **k):
+        raise AssertionError("the session window called the instrument")
+    monkeypatch.setattr(instrument, "connect", no)
+    p = session.Panel()
+    assert p.view()["rows"] == [["{{ title }}", "not known: the bridge is not running"]]
+    h = bridge.host()
+    assert h.start(poll=0.02)
+    try:
+        until(lambda: p.view()["rows"][0][1] != "not known: the bridge is not running")
+        assert p.view()["rows"] == [["{{ title }}", "reachable (simulated)"]]       # bridge.info, in the heartbeat
+        assert dict(facility_session.Panel().rows())["{{ title }}"] == "reachable (simulated)"
+    finally:
+        h.end_when_free()
