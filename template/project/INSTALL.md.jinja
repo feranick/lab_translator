@@ -68,6 +68,8 @@ As an administrator, once: `{{ tool }} admin init` (or the setup's choice) makes
 policy (who may use the instrument, each one's limits), usage, the session's certificate. `{{ tool }} admin` opens the
 admin page. A user's chat reaches the instrument through a session started at the PC (Start > {{ tool }} >
 {{ tool }} session: the line and QR code to pair with, and the same bridge, request and STOP), on port {{ port }}.
+The line gives this PC's own name; if users' computers cannot reach the PC by that name (only by its IP, say), set
+the address they can reach on the admin page, under "For users": the session's line and its certificate then carry it.
 
 ## 6. Uninstall
 

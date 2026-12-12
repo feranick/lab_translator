@@ -304,6 +304,7 @@ class Session:
         self.lock = threading.Lock()
         self.codes = codes.Codes()
         self._last_write = 0.0
+        network_host = network_host or fac.address()      # the admin page's "For users" address, if set
         self.network_host = network_host
         self.port = port or self.inst.port
         old = store.read_json(self.files.session_path())
@@ -318,7 +319,8 @@ class Session:
             self.port = self.server.port
             self.fingerprint = self.server.cert["fingerprint"]
         else:
-            self.fingerprint = tls.ensure_cert(fac.tls_dir(), t)["fingerprint"]
+            self.fingerprint = tls.ensure_cert(fac.tls_dir(), t, extra=[network_host] if network_host
+                                               else None)["fingerprint"]
         self.reach = None
         self._reach_now = threading.Event()
         self.code = self.codes.new()

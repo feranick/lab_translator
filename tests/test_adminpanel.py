@@ -132,3 +132,38 @@ def test_main_closes_ssh_and_server_on_interrupt(fac, monkeypatch):
     monkeypatch.setattr(A, "make_server", lambda src, t, title, port: FakeHttpd())
     assert A.main(fac, ssh="user@pc", open_browser=False) == 0
     assert closed == ["httpd", "ssh"]
+
+
+def test_the_address_users_reach_this_pc_at(local, fac):
+    """instront 2026-12-12: the PC's full name did not route from users' computers, only its IP; nothing set the
+    session line's address. Set on the page ("For users"), kept in the policy, listed in the certificate."""
+    from lab_translator import tls
+    assert local.state()["for_users"] is None                # no certificate yet (admin init makes it)
+    tls.ensure_cert(fac.tls_dir(), "fake")
+    fu = local.state()["for_users"]
+    assert fu["given"] == "" and fu["host"] == fu["auto"] == tls.line_host()
+    with pytest.raises(ValueError, match="not a host name or an IP"):
+        local.act("set_address", {"address": "https://10.53.7.131:8999"})
+    r = local.act("set_address", {"address": "10.53.7.131"})
+    assert r["ok"] and "made again" in r["change"]
+    assert fac.load_policy()[0]["address"] == "10.53.7.131" and fac.address() == "10.53.7.131"
+    fu = local.state()["for_users"]
+    assert fu["address"] == "10.53.7.131:8999" and fu["given"] == "10.53.7.131" and fu["in_cert"]
+    pem = next(fac.tls_dir().glob("fake-cert.pem")).read_bytes()
+    assert "10.53.7.131" in tls.cert_info(pem)["ips"] and fu["fingerprint"] == tls.short_fingerprint(
+        tls.fingerprint_of(pem))
+    s = sessions.Session(fac, serve=False)                  # the session's line: the admin's address
+    try:
+        assert s.line_host() == "10.53.7.131" and s.to_dict()["line_host"] == "10.53.7.131"
+        assert s.fingerprint == tls.fingerprint_of(pem)      # the certificate already listed it: not made again
+    finally:
+        s.end("test")
+    assert local.act("set_address", {"address": ""})["ok"] and "address" not in fac.load_policy()[0]
+    assert fac.address() is None and local.state()["for_users"]["host"] == tls.line_host()
+
+
+def test_a_bad_address_in_the_policy_is_an_error(fac):
+    pol, _ = fac.load_policy()
+    assert fac.check_policy({**pol, "address": "pc lab"}, fac.inst.profile())[0].startswith("address: ")
+    assert fac.check_policy({**pol, "address": "fe80::1"}, fac.inst.profile()) == []
+    assert F.address_problem("x:8999") and not F.address_problem("brkrspc-instron.mit.edu")

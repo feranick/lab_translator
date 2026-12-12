@@ -54,7 +54,7 @@ VERSION = 1
 USER_KEYS = ("allowed", "kinds", "unsupervised", "request_hours_max", "session_hours_max", "limits", "email",
              "name", "note")
 DEFAULT_KEYS = ("allowed", "kinds", "unsupervised", "request_hours_max", "session_hours_max", "limits")
-TOP_KEYS = ("version", "limits", "defaults", "users", "admins", "updated", "updated_by")
+TOP_KEYS = ("version", "limits", "defaults", "users", "admins", "address", "updated", "updated_by")
 SID_ADMINS, SID_SYSTEM, SID_USERS, SID_CREATOR = "*S-1-5-32-544", "*S-1-5-18", "*S-1-5-32-545", "*S-1-3-0"
 # never copied from an account's folder into a new facility folder: live files, locks, what init makes itself
 INIT_SKIP = {"instrument.lock", "panel", "live", "tls", "facility.json", "policy.json", "policy_log.jsonl", "usage",
@@ -87,6 +87,23 @@ def norm(name) -> str:
 
 def safe_name(account) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", str(account or "unknown")) or "unknown"
+
+
+def address_problem(a) -> str | None:
+    """Why this is not an address users can be given (a host name or an IP, no scheme, port or path), or None."""
+    if a in (None, ""):
+        return None
+    if not isinstance(a, str):
+        return "text: a host name or an IP address"
+    a = a.strip()
+    from .tls import ip_ok
+    if ip_ok(a.strip("[]")):
+        return None
+    if len(a) > 253 or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}"
+                                         r"[A-Za-z0-9])?)*\.?", a):
+        return (f"{a!r} is not a host name or an IP address (give it as brkrspc-x.mit.edu or 10.53.7.131: no "
+                "https://, port or path)")
+    return None
 
 
 class Facility:
@@ -251,7 +268,24 @@ class Facility:
         adm = pol.get("admins", [])
         if not isinstance(adm, list) or not all(isinstance(a, str) and a.strip() for a in adm):
             errs.append("admins: a list of accounts (DOMAIN\\user)")
+        why = address_problem(pol.get("address", ""))
+        if why:
+            errs.append(f"address: {why}")
         return errs
+
+    def address(self) -> str | None:
+        """The address users' computers reach this PC at, as the admin set it (the policy's `address`: a name or an
+        IP), or None: labt then picks this PC's full name, else its address (tls.line_host). instront 2026-12-12:
+        the PC's full name did not route from users' computers; only its IP did."""
+        if not self.folder():
+            return None
+        pol, _ = self.load_policy()
+        raw = pol if pol is not None else store.read_json(self.policy_path())
+        a = str((raw or {}).get("address") or "").strip()
+        if not a or address_problem(a):
+            return None
+        from .tls import ip_ok
+        return a.strip("[]") if ip_ok(a.strip("[]")) else a.lower().rstrip(".")
 
     @staticmethod
     def _sig(p: Path | None):

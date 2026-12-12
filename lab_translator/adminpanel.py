@@ -67,16 +67,19 @@ class Local:
         return {"ok": False, "user": user, "why": f"the admin page is for the instrument's admins: {ASK}"}
 
     def for_users(self) -> dict | None:
-        """This PC's session address and certificate (ls6t's section), if a certificate was made (admin init)."""
+        """This PC's session address and certificate (ls6t's section), if a certificate was made (admin init). The
+        address is the admin's (the policy's `address`), else the one labt picks (`auto`); `in_cert`: whether the
+        certificate lists it (clients that check names)."""
         d = self.fac.tls_dir()
         made = list(d.glob("*cert.pem")) if d.exists() else []
         if not made:
             self._for_users_cache = None
             return None
         cert = made[0]
+        given = self.fac.address()
         try:
             st = cert.stat()
-            sig = (str(cert), st.st_mtime_ns, st.st_size, self.inst.port)
+            sig = (str(cert), st.st_mtime_ns, st.st_size, self.inst.port, given)
         except OSError:
             return None
         now = time.monotonic()
@@ -84,12 +87,17 @@ class Local:
         if cached is not None and cached[0] == sig and now - cached[1] < self.FOR_USERS_TTL_S:
             return dict(cached[2])
         try:
-            fp = tls.fingerprint_of(cert.read_bytes())
+            pem = cert.read_bytes()
+            fp = tls.fingerprint_of(pem)
+            info = tls.cert_info(pem) or {}
         except Exception:  # noqa: BLE001
             return None
         port = self.inst.port
         rules = (f"{self.inst.tool} session",)
-        res = {"address": f"{tls.url_host(tls.line_host())}:{port}", "fingerprint": tls.short_fingerprint(fp),
+        host = tls.line_host(None, given)
+        res = {"address": f"{tls.url_host(host)}:{port}", "host": host, "given": given or "",
+               "auto": tls.line_host(), "in_cert": host in (info.get("dns") or []) + (info.get("ips") or []),
+               "fingerprint": tls.short_fingerprint(fp),
                "fingerprint_full": fp, "client": CLIENT, "firewall": tls.firewall_rule_present(port, rules),
                "firewall_command": tls.firewall_command(rules[0], port)}
         self._for_users_cache = (sig, now, res)
@@ -175,6 +183,30 @@ class Local:
             for k in [k for k in users if norm(k) == norm(u)]:
                 del users[k]
             change = f"user {u}: its own settings removed (the defaults apply)"
+        elif op == "set_address":
+            from .facility import address_problem
+            addr = str(a.get("address") or "").strip()
+            why = address_problem(addr)
+            if why:
+                raise ValueError(why)
+            if addr:
+                pol["address"] = addr
+            else:
+                pol.pop("address", None)
+            change = f"address users reach this PC at: {addr or '(this PC picks it)'}"
+            fac.save_policy(pol, change, prof)
+            note = ""
+            try:                                             # the certificate lists it now: the fingerprint shown is
+                c = tls.ensure_cert(fac.tls_dir(), self.inst.tool,   # the one users' lines will carry
+                                    extra=[fac.address()] if fac.address() else None)
+                if c.get("own") and fac.address() and fac.address() not in c["dns"] + c["ips"]:
+                    note = f"; your own certificate (cert.pem) does not list {fac.address()}"
+                elif c.get("made"):
+                    note = "; the session's certificate was made again with it (a new fingerprint)"
+            except Exception as e:  # noqa: BLE001
+                note = f"; the certificate was not made again ({type(e).__name__}: {e}): the next session does it"
+            self._for_users_cache = None
+            return {"ok": True, "change": change + note}
         elif op == "set_admins":
             pol["admins"] = [x.strip() for x in a.get("admins") or [] if str(x).strip()]
             change = f"admins: {', '.join(pol['admins'])}"
@@ -449,7 +481,9 @@ function render(){
     S.usage.map(r=>`<tr><td>${esc(r.type)}</td><td>${esc(r.user)}</td><td>${esc(r.request||"")}</td><td>${esc(r.start)}</td><td>${esc(r.end)}</td><td class="n">${r.minutes??""}</td><td class="n">${r.acquisition_s??""}</td>${S.usage_columns.map(c=>`<td class="n">${r[c]??""}</td>`).join("")}<td>${esc((r.kinds||[]).join(", "))}</td><td>${esc(r.outcome)}</td></tr>`).join("")+
     `</table></div><p class="tag">${S.usage_total} lines${S.usage_total>S.usage.length?" (the newest "+S.usage.length+" shown; the CSV has all)":""}</p></section>`;
   const fu=S.for_users;
-  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.firewall===false?` · <span class="err">no firewall rule allows the port: ${esc(fu.firewall_command)}</span>`:""}.</p>`:`<p class="tag">No session certificate yet: \`__TOOL__ admin init\` makes it.</p>`)+`</section>`;
+  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.in_cert===false?` · <span class="err">the certificate does not list ${esc(fu.host)} yet: the next session adds it</span>`:""}${fu.firewall===false?` · <span class="err">no firewall rule allows the port: ${esc(fu.firewall_command)}</span>`:""}.</p>
+   <p>The address users' computers reach this PC at: <input type="text" id="addr" value="${esc(fu.given)}" placeholder="${esc(fu.auto)}" ${ro}> ${w.write?`<button id="saveAddr">Save</button>`:""}
+   <span class="tag">a host name or an IP; empty: this PC's own name (${esc(fu.auto)}). Set it when that name does not route from users' computers.</span></p>`:`<p class="tag">No session certificate yet: \`__TOOL__ admin init\` makes it.</p>`)+`</section>`;
   h+=`<section><h2>Changes</h2><table>`+S.changes.map(c=>`<tr><td>${esc(c.time)}</td><td>${esc(c.by)}</td><td>${esc(c.change)}</td></tr>`).join("")+`</table></section>`;
   $("main").innerHTML=h;
   if(w.write) bind();
@@ -462,6 +496,7 @@ function bind(){
   $("saveAdm").onclick=()=>act("set_admins",{admins:$("admins").value.split(/\n/).map(x=>x.trim()).filter(Boolean)});
   $("addUser").onclick=()=>{const u=$("newUser").value.trim();if(!u)return;edit={user:u,row:{allowed:true}};editor(edit);};
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const u=S.users[+b.dataset.edit];edit={user:u.user,row:u.row||{}};editor(edit);});
+  if($("saveAddr")) $("saveAddr").onclick=()=>act("set_address",{address:$("addr").value.trim()});
   if($("endSess")) $("endSess").onclick=()=>act("end_session",{stop_request:$("stopReq").checked});
 }
 function editor(e){
