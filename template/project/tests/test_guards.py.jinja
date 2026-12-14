@@ -62,7 +62,7 @@ def test_a_facility_user_never_gets_diagnostics(env, monkeypatch):
 def test_a_dialog_of_the_software_refuses_a_request_and_shows():
     """ftirt: "Smart Accessory Change" at every OMNIC start; a command sent then could go into it."""
     I.dialogs("Smart Accessory Change")
-    assert "'Smart Accessory Change'" in api.instrument()["warnings"][0]
+    assert any("'Smart Accessory Change'" in w for w in api.instrument()["warnings"])
     r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     st = until(ended(r["request"]))
     assert st["state"] == "refused" and "'Smart Accessory Change'" in st["error"] and "close it" in st["error"]
@@ -77,6 +77,24 @@ def test_a_dialog_of_the_software_refuses_a_request_and_shows():
     r = api.run_studies({"w": I.QUICK}, wait_s=0, inline=True)
     assert until(ended(r["request"]))["state"] == "finished"
 
+
+
+
+def test_the_instrument_s_own_warnings_reach_the_top(monkeypatch):
+    """instront 2026.12.14.1: status()'s warnings stayed under `instrument` (a Bluehill prompt open on screen) and the
+    operator, reading the top level, saw none. Now the top level lists them first, then the dialogs'."""
+    from {{ package }} import instrument
+
+    class Stub:
+        def status(self):
+            return {"reachable": True, "warnings": ["a prompt is open on screen"]}
+
+        def dialogs(self):
+            return ["Experiment Setup"]
+    monkeypatch.setattr(instrument, "connect", lambda: Stub())
+    out = api.instrument()
+    assert out["warnings"][0] == "a prompt is open on screen" and "'Experiment Setup'" in out["warnings"][1]
+    assert out["instrument"]["warnings"] == ["a prompt is open on screen"]          # still there too
 
 def test_what_a_stop_left_changed_is_reported():
     """ftirt C6: OMNIC's own stop left its Collect window open (the next spectrum went into it); the runner put back

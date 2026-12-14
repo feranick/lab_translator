@@ -334,3 +334,27 @@ def test_a_host_releases_what_its_bridge_held_once_after_the_last_reading(tmp_pa
     n = len(log)
     time.sleep(0.4)
     assert log[-1] == "closed" and log.count("closed") == 1 and len(log) == n     # nothing read after it
+
+
+def test_the_task_s_folder_is_made_before_the_task(monkeypatch, tmp_path):
+    """instront 2026.12.14.1: `bridge start` over SSH failed with 0x8007010B ("The directory name is invalid") until
+    the account's tool folder was made by hand: the task's -WorkingDirectory did not exist yet."""
+    sent = []
+    monkeypatch.setattr(W, "run_powershell", lambda script, timeout_s=60.0: (sent.append(script), (True, "Ready"))[1])
+    exe = tmp_path / "install" / "bin" / "pythonw.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    home = tmp_path / "Users" / "someone" / "instront"
+    assert not home.exists()
+    assert W.start_in_desktop("instront bridge", exe, "-m instron_translator.cli bridge", workdir=home)
+    assert home.is_dir() and f"-WorkingDirectory {W._ps(home)}" in sent[-1]
+    other = tmp_path / "Users" / "other" / "instront"
+    assert W.register_at_logon("instront session", exe, "", workdir=other) and other.is_dir()
+    assert f"-WorkingDirectory {W._ps(other)}" in sent[-1]
+    blocked = tmp_path / "a_file"
+    blocked.write_text("")                                   # a folder cannot be made under a file
+    log = W.Log()
+    assert W.start_in_desktop("instront bridge", exe, "", workdir=blocked / "instront", log=log)
+    assert f"-WorkingDirectory {W._ps(exe.parent)}" in sent[-1]           # the install folder instead
+    assert W.task_workdir(blocked / "x", tmp_path / "nowhere" / "x.exe", log) is None
+    assert "-WorkingDirectory" not in W.desktop_task_script("t", "x.exe", workdir=W.task_workdir(None, "x.exe"))

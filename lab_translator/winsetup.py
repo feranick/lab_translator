@@ -187,6 +187,25 @@ def desktop_task_script(name: str, command, arguments: str = "", at_logon: bool 
     return "\n".join(lines)
 
 
+def task_workdir(workdir, command, log: Log | None = None):
+    """The task's working folder, made if it is missing: a scheduled task whose -WorkingDirectory does not exist
+    fails to start with 0x8007010B, "The directory name is invalid" (instront 2026.12.14.1: a first `bridge start`
+    over SSH, before the account had ever run the tool). If it cannot be made: the command's own folder (the install
+    folder), else none (the task starts in the system's default)."""
+    if not workdir:
+        return None
+    log = log or Log()
+    try:
+        Path(workdir).mkdir(parents=True, exist_ok=True)
+        return str(workdir)
+    except OSError as exc:
+        here = Path(str(command)).parent
+        fallback = str(here) if str(command) and here.is_dir() else None
+        log.warn(f"{workdir} could not be made ({type(exc).__name__}: {exc}): the task starts in "
+                 f"{fallback or 'the default folder'}")
+        return fallback
+
+
 def run_powershell(script: str, timeout_s: float = 60.0) -> tuple[bool, str]:
     """(ok, what it printed or the error): Windows PowerShell, no profile."""
     import subprocess
@@ -206,6 +225,7 @@ def start_in_desktop(name: str, command, arguments: str = "", log: Log | None = 
     """Start `command arguments` now in this account's desktop session, from anywhere (SSH too): the task `name`
     is registered (or replaced) and started. The account must be logged on at the PC (locked is fine)."""
     log = log or Log()
+    workdir = task_workdir(workdir, command, log)
     ok, out = run_powershell(desktop_task_script(name, command, arguments, start=True, workdir=workdir))
     if ok:
         log(f"started {name} in this account's desktop session ({out})")
@@ -218,6 +238,7 @@ def register_at_logon(name: str, command, arguments: str = "", log: Log | None =
                       start: bool = False) -> bool:
     """Run `command arguments` at each log-in of this account, in its desktop session (start: now too)."""
     log = log or Log()
+    workdir = task_workdir(workdir, command, log)
     ok, out = run_powershell(desktop_task_script(name, command, arguments, at_logon=True, start=start,
                                                  workdir=workdir))
     if ok:
