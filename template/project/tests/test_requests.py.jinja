@@ -41,17 +41,28 @@ def test_a_request_runs_and_lets_go():
     assert api.jobs()["requests"][0]["request"] == r["request"]
 
 
-def test_the_go_ahead_yes_moves_and_puts_back(chat_answers):
-    needs("GO_AHEAD")
-    key, set_to, put_back = I.SETS
-    r = api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True)
+def _go_ahead_yes(r):
     q = until(asked(r["request"]))
     assert I.GO_AHEAD_ASKS in q["question"] and any("chat" in w for w in q["answer_in"])
     assert not api.confirm(r["request"], "yes", "nope")["ok"]                 # another question's answer: refused
     assert api.confirm(r["request"], "yes", q["question_id"])["ok"]
-    st = until(ended(r["request"]))
+    return until(ended(r["request"]))
+
+
+def test_the_go_ahead_yes_runs_the_study(chat_answers):
+    needs("GO_AHEAD")
+    st = _go_ahead_yes(api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True))
+    assert st["state"] == "finished" and st["go_ahead"]["answer"] == "yes" and "m" in st["results"]
+
+
+def test_what_a_go_ahead_study_set_is_put_back(chat_answers):
+    """Only where the go-ahead kind sets something the runner puts back (this_instrument.SETS); instront's set what is
+    meant to stay (SETS = None: skipped, labt 2026.12.15.5)."""
+    needs("GO_AHEAD", "SETS")
+    key, set_to, put_back = I.SETS
+    st = _go_ahead_yes(api.run_studies({"m": I.GO_AHEAD}, wait_s=0, inline=True))
     assert st["state"] == "finished" and st["results"]["m"][key] == set_to
-    assert st["restored"][key] == put_back and st["go_ahead"]["answer"] == "yes"
+    assert st["restored"][key] == put_back
 
 
 def test_the_go_ahead_no_skips_and_the_chat_answers_only_if_allowed():

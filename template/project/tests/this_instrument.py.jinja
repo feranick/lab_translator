@@ -18,8 +18,10 @@ def lasting(seconds: float) -> dict:
 
 QUICK = lasting(0.1)                    # ends at once; its kind is among studies.DEFAULT_KINDS
 
-# A study that needs the go-ahead (its kind in studies.GO_AHEAD_KINDS, not in DEFAULT_KINDS) and sets something that
-# the runner puts back afterwards: the key in its result and in `restored`, the value it sets, the value put back.
+# A study that needs the go-ahead (its kind in studies.GO_AHEAD_KINDS, not in DEFAULT_KINDS), and the words its
+# question names. SETS: what it sets that the runner puts back afterwards (the key in its result and in `restored`,
+# the value it sets, the value put back); None where a go-ahead kind sets what is meant to stay (instront): the
+# put-back test then skips, and the go-ahead's own tests still run.
 GO_AHEAD = {"kind": "move", "to_mm": 1.5}
 GO_AHEAD_ASKS = "1.5 mm"                # in the go-ahead's question
 SETS = ("position_mm", 1.5, 0.0)
