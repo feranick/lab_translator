@@ -312,7 +312,10 @@ the chat right after reading. The labt pin left the workflow files: `client.yml@
 (`C:\ProgramData\<tool>\policy.json`, the admin page's Users), and keeps six PCs in step. Opening an instrument to every
 account (Defaults: allowed) is not an option. **Given:** every user logs in to the instrument PCs with their MIT domain
 account (the policy already keys rows by `DOMAIN\user`); every instrument PC has the same shared Dropbox folder,
-**a mounted network drive that every account reads** (Nicola, 2026-12-15).
+**a mounted network drive that every account reads** (Nicola, 2026-12-15). **SSH is for admins only** (Nicola,
+2026-12-15): users reach an instrument at the PC, or from their own computers through labt-client and the session
+window they start at the PC (HTTPS, after pairing); admins use SSH too (the chat over SSH, `<tool> admin --ssh`,
+`<tool> bridge start`).
 
 **The design: two parts that work together.**
 
@@ -327,8 +330,8 @@ account (the policy already keys rows by `DOMAIN\user`); every instrument PC has
      /groups /fo csv`): the domain security groups, nested ones included, as of that log-on. No directory queries, no
      credentials, and it works with cached domain log-ons when the PC is off the network. The same trust as today:
      the account's name already comes from the process that runs as it.
-   - **What it costs:** a change of membership takes effect at the user's next log-on (a new SSH connection is a new
-     log-on). An urgent removal goes in the roster's or the PC's `users` (`allowed: false`), which takes effect at
+   - **What it costs:** a change of membership takes effect at the user's next log-on at the PC (a switched-away
+     session keeps its old token until the user logs off). An urgent removal goes in the roster's or the PC's `users` (`allowed: false`), which takes effect at
      the next policy read.
    - **Recorded:** each request's usage line names the group that allowed it, so the admin page's Users and Usage
      show who used an instrument through which group.
@@ -354,11 +357,19 @@ network drive every account reads, so each translator reads the roster itself, i
 to keep in mind:
 - **A UNC path, not a drive letter**, in `facility.json` (`\\server\share\labt\roster.json`): a mapped letter exists
   only in the log-on sessions that mapped it, not in an SSH log-on or a scheduled task.
-- **An SSH log-on with a key has no network credentials** (Windows' OpenSSH authenticates the key itself and never
-  gets the account's password or a Kerberos ticket), so the share may refuse it although the same account reads it
-  at the desktop. Then the facility folder's last good copy answers, refreshed by every read that can reach the share
-  (the session window, the desktop's own tools): a session at the PC keeps it current. If the share refuses SSH
-  log-ons, the roster's age shows it (step 6 checks it).
+- **Users' translators always run in a desktop log-on**, which has the account's network credentials: their
+  session window (which also serves their paired computers' requests) reads the roster from the share. Only admins
+  log on over SSH, and an SSH log-on with a key has no network credentials (Windows' OpenSSH authenticates the key
+  itself and never gets the password or a Kerberos ticket), so the share may refuse it. That touches admins alone,
+  whose rights come from being Administrators, not from the roster: their tools over SSH use the last good copy, and
+  the admin page shows its age.
+
+**SSH for admins only, enforced by the PC.** labt does not grant SSH; the PC's OpenSSH server does. On each PC:
+`AllowGroups administrators` in `C:\ProgramData\ssh\sshd_config` (Windows' OpenSSH matches local group names in
+lower case), then `Restart-Service sshd`; admins' keys in `administrators_authorized_keys`, as now. Without it, any
+domain account with a password or a key could open a shell: labt would still apply the policy to it, but a shell is
+more than a translator. The setup's log and the admin page check `sshd_config` and say when SSH is open to
+non-administrators (they never change it: it is the PC's).
 
 **Steps.**
 
@@ -371,14 +382,16 @@ to keep in mind:
    and the admin page's For admins.
 5. Tests: groups resolution (several groups, a `users` row over a group, `allowed: false`), a tampered roster refused,
    an old roster kept when Dropbox is gone, the merge never above the PC's caps.
-6. At a PC: `whoami /groups` lists the lab's group (Q1); the roster read by its UNC path from a user's desktop session
-   and over SSH with a key (Q2); a membership change seen after a new log-on.
+6. `winsetup`: read `sshd_config`; the setup's log and the admin page's For admins say whether `AllowGroups`
+   limits SSH to administrators, and how to set it.
+7. At a PC: `whoami /groups` lists the lab's group (Q1); the roster read by its UNC path from a user's session window
+   (Q2); a membership change seen after a new log-on; a non-admin account refused by SSH.
 
 **Open.**
 
 | Id | Question | How |
 |---|---|---|
 | Q1 | Can the lab have domain security groups it manages itself (a Moira list mirrored into the domain, or groups made by the department's IT), and what are they called on the PCs? Without them, the roster lists accounts by name: still one place for every instrument, without the groups | ask IS&T or the department's IT; `whoami /groups` at a PC |
-| Q2 | ~~Can every account read the shared Dropbox?~~ **Yes** (2026-12-15): a mounted network drive. Still: its UNC path, and whether an SSH log-on with a key reads it (no network credentials) or only the last good copy answers there | `dir \\server\share` at the PC and over SSH |
+| Q2 | ~~Can every account read the shared Dropbox?~~ **Yes** (2026-12-15): a mounted network drive; SSH is for admins only, so users always read it from a desktop log-on. Still: its UNC path | `net use` at a PC |
 | Q3 | Admins in the roster too (the page's Admins for every PC), or each PC's own? Changing a policy still needs an elevated Administrator at the PC | Nicola |
 | Q4 | Several groups: most permissive (proposed) or the first listed? | Nicola |
