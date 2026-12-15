@@ -306,7 +306,31 @@ command, the reporting rules; and the guide's order: the infrastructure as the t
 the chat right after reading. The labt pin left the workflow files: `client.yml@client-v1` builds the labt
 `pyproject.toml` pins, since a GitHub `uses:` cannot be a variable.
 
-## 12. Access from one place: domain groups and a signed roster (planned, Nicola, 2026-12-15)
+## 12. Access: the PC's log-on is the check (decided, Nicola, 2026-12-15; built in labt 2026.12.15.4)
+
+**Decided.** Every account that can log on to an instrument PC was vetted by IT's policies and trained by the lab
+manager: a person good enough to log on is good enough to start a session. So no second gate of labt's own: each
+PC's **Defaults are the instrument's working preset, allowed** (the kinds, limits, unsupervised runs and hours a
+trained user gets), and what labt adds is the record and the exceptions:
+
+- **Every account that starts a session is recorded at once**, allowed or refused, before any request or the
+  session's end: `usage\<account>.seen.json` (first and last seen, sessions, refusals and the last one's reason),
+  written by that account's own session (one file per account: no two writers). Usage lines stay as they were.
+- **The admin page's Users** lists every such account with its first and last seen, sessions, requests and last use;
+  an account first seen since an admin last pressed **Mark all reviewed** (`users_reviewed.json`, logged) is marked
+  **new** (admins never); an account refused says why.
+- **Overrides as before**, an account's own row over the defaults (a tighter cap, more kinds, unsupervised runs, or
+  `allowed: false` to stop one person); **Own row** starts that row as a copy of the defaults.
+- **SSH stays for admins only** (below), and the installer puts the session on every account's desktop (Public
+  Desktop), so a user finds it at log-on.
+
+**On each PC, once:** the admin page's Defaults: allowed, with the instrument's preset; `AllowGroups administrators` in
+`sshd_config` (below).
+
+The rest of this section, groups and a signed roster, was the first plan (2026-12-15, before the decision): kept as the
+way to one place for all PCs if per-PC Defaults and overrides become too much; not built.
+
+### 12.1 The first plan: domain groups and a signed roster (not built)
 
 **The problem.** With tens of users per instrument, the admin adds each account by hand to each PC's policy
 (`C:\ProgramData\<tool>\policy.json`, the admin page's Users), and keeps six PCs in step. Opening an instrument to every

@@ -129,19 +129,27 @@ class Local:
         for r in allu:
             if r.get("user"):
                 names.setdefault(norm(r.get("user")), r.get("user"))
+        known = {norm(e["user"]): e for e in fac.known_users(p)}    # with the accounts seen at a session's start
+        for k, e in known.items():
+            names.setdefault(k, e["user"])
         users = []
         for k, name in sorted(names.items()):
             row = (p.get("users") or {}).get(name)
             eff = fac.effective(p, name, prof)
+            kn = known.get(k) or {}
             users.append({"user": name, "row": row, "own": row is not None, "admin": k in admins,
                           "effective": {x: eff.get(x) for x in ("allowed", "kinds", "unsupervised",
                                                                 "session_hours_max", "limits")},
-                          "last_use": last.get(k), "requests": count.get(k, 0)})
+                          "last_use": last.get(k), "requests": count.get(k, 0),
+                          **{x: kn.get(x) for x in ("first_seen", "last_seen", "sessions", "refused",
+                                                    "last_refused")},
+                          "new": bool(kn.get("new")) and k not in admins})
         return {"who": w, "version": __version__, "tool": self.inst.tool, "tool_version": self.inst.version,
                 "title": self.inst.title, "facility": str(fac.folder()), "policy": p,
                 "policy_errors": why if pol is None else [], "instrument_max": fac.instrument_max(prof),
                 "labels": {x.key: [x.label, x.unit] for x in self.inst.limits}, "kinds": list(self.inst.kinds),
                 "usage_columns": list(self.inst.usage_columns), "users": users, "usage": usage[:500],
+                "users_reviewed": fac.users_reviewed(),
                 "usage_total": len(usage), "changes": fac.policy_log(100), "session": self.files.current(),
                 "for_users": self.for_users(), "where": self.where}
 
@@ -177,6 +185,18 @@ class Local:
                 del users[k]
             users[u] = row
             change = f"user {u}: {json.dumps(row)}"
+        elif op == "row_from_defaults":
+            u = str(a.get("user") or "").strip()
+            if not u:
+                raise ValueError("give the account as DOMAIN\\user")
+            users = pol.setdefault("users", {})
+            if any(norm(k) == norm(u) for k in users):
+                raise ValueError(f"{u} has its own row already: edit it")
+            users[u] = copy.deepcopy(pol.get("defaults") or {})
+            change = f"user {u}: its own row, from the defaults: {json.dumps(users[u])}"
+        elif op == "mark_reviewed":
+            t = fac.mark_users_reviewed(current_user())
+            return {"ok": True, "change": f"accounts marked reviewed at {t}"}
         elif op == "remove_user":
             u = str(a.get("user") or "")
             users = pol.setdefault("users", {})
@@ -458,18 +478,26 @@ function render(){
    · longest request <input type="number" step="any" id="d_req" value="${D.request_hours_max??""}" ${ro}> h
    · longest session <input type="number" step="any" id="d_sess" value="${D.session_hours_max??""}" ${ro}> h</p>
    <p>Kinds: ${kindsBox("d_kinds",D.kinds||[])}</p><button class="p" id="saveDef" ${ro}>Save defaults</button></section>`;
-  h+=`<section><h2>Users</h2><div class="scroll"><table><tr><th>Account</th><th>Allowed</th><th>Kinds</th><th>Unsup.</th><th>Request / session h</th><th>Own caps</th><th>Contact</th><th>Last use</th><th>Requests</th><th></th></tr>`+
+  // every account that started a session, allowed or refused, as soon as it did (labt 2026.12.15.4): the PC's log-on is
+  // the check, the defaults let accounts in, and an admin sees each new one here and overrides it if needed
+  const nNew=S.users.filter(u=>u.new).length;
+  h+=`<section><h2>Users</h2><p class="tag">Every account that started a session here, allowed or refused, and every account with its own row. Accounts without a row use the defaults.
+    ${nNew?`<b>${nNew} new</b> since the accounts were last marked reviewed${S.users_reviewed?" ("+esc(S.users_reviewed)+")":""}.`:(S.users_reviewed?"Reviewed "+esc(S.users_reviewed)+".":"")}
+    ${w.write?` <button id="markRev">Mark all reviewed</button>`:""}</p>
+    <div class="scroll"><table><tr><th>Account</th><th>Allowed</th><th>Kinds</th><th>Unsup.</th><th>Request / session h</th><th>Own caps</th><th>Contact</th><th>First seen</th><th>Last seen</th><th>Sessions</th><th>Last use</th><th>Requests</th><th></th></tr>`+
     S.users.map((u,i)=>{const e=u.effective;const A=u.admin;
     // an admin is not limited by the policy: its row says so, instead of the defaults' "Allowed: no" (2026-12-04, U2)
     // and its own row, when it has one: it applies with --access user, or if it stops being an admin (2026-12-04, U2
     // on the Pure: the row's kinds and cap were not shown anywhere but in Edit)
     const own=u.own?`; its own row (used with --access user, or if it stops being an admin): ${e.allowed?"allowed":"<b>not allowed</b>"}, ${esc((e.kinds||[]).join(", ")||"no kinds")}, own caps ${esc(caps(u.row))}`:"";
     const note=A?`<br><span class="tag">admin: every tool, the instrument's own limits${own}</span>`:"";
-    return `<tr><td>${esc(u.user)}${(u.own||A)?"":' <span class="tag">(defaults)</span>'}${note}</td>
+    const fresh=u.new?' <b class="tag">new</b>':"";
+    const refused=u.refused?`<br><span class="err">refused ${u.refused} time${u.refused>1?"s":""}${u.last_refused?": "+esc(u.last_refused.why)+" ("+esc(u.last_refused.time)+")":""}</span>`:"";
+    return `<tr><td>${esc(u.user)}${fresh}${(u.own||A)?"":' <span class="tag">(defaults)</span>'}${note}${refused}</td>
     <td>${A?"<b>admin</b>":(e.allowed?"yes":"no")}</td><td>${A?"every kind":esc((e.kinds||[]).join(", "))}</td><td>${A?"yes":(e.unsupervised?"yes":"no")}</td>
     <td class="n">${A?"&ndash; / 12+":`${e.limits.request_hours_max??""} / ${e.session_hours_max??""}`}</td><td>${A?"the instrument's":esc(caps(u.row))}</td>
-    <td>${esc(u.row?.name||"")} ${esc(u.row?.email||"")}</td><td>${esc(u.last_use||"")}</td><td class="n">${u.requests}</td>
-    <td><button data-edit="${i}" ${ro}>Edit</button></td></tr>`}).join("")+`</table></div>
+    <td>${esc(u.row?.name||"")} ${esc(u.row?.email||"")}</td><td>${esc(u.first_seen||"")}</td><td>${esc(u.last_seen||"")}</td><td class="n">${u.sessions??""}</td><td>${esc(u.last_use||"")}</td><td class="n">${u.requests}</td>
+    <td><button data-edit="${i}" ${ro}>Edit</button>${(!u.own&&!A)?` <button data-fromdef="${i}" ${ro} title="A row of its own, starting from the defaults">Own row</button>`:""}</td></tr>`}).join("")+`</table></div>
     <p><input type="text" id="newUser" placeholder="DOMAIN\\user" ${ro}> <button id="addUser" ${ro}>Add an account</button></p><div id="editor"></div></section>`;
   h+=`<section><h2>Admins</h2><p class="tag">One account per line: every tool, the instrument's own limits.</p><textarea id="admins" ${ro}>${esc((P.admins||[]).join("\n"))}</textarea><button class="p" id="saveAdm" ${ro}>Save admins</button></section>`;
   const se=S.session;
@@ -496,6 +524,8 @@ function bind(){
   $("saveAdm").onclick=()=>act("set_admins",{admins:$("admins").value.split(/\n/).map(x=>x.trim()).filter(Boolean)});
   $("addUser").onclick=()=>{const u=$("newUser").value.trim();if(!u)return;edit={user:u,row:{allowed:true}};editor(edit);};
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const u=S.users[+b.dataset.edit];edit={user:u.user,row:u.row||{}};editor(edit);});
+  document.querySelectorAll("[data-fromdef]").forEach(b=>b.onclick=()=>act("row_from_defaults",{user:S.users[+b.dataset.fromdef].user}));
+  if($("markRev")) $("markRev").onclick=()=>act("mark_reviewed",{});
   if($("saveAddr")) $("saveAddr").onclick=()=>act("set_address",{address:$("addr").value.trim()});
   if($("endSess")) $("endSess").onclick=()=>act("end_session",{stop_request:$("stopReq").checked});
 }

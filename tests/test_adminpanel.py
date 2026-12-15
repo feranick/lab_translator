@@ -167,3 +167,41 @@ def test_a_bad_address_in_the_policy_is_an_error(fac):
     assert fac.check_policy({**pol, "address": "pc lab"}, fac.inst.profile())[0].startswith("address: ")
     assert fac.check_policy({**pol, "address": "fe80::1"}, fac.inst.profile()) == []
     assert F.address_problem("x:8999") and not F.address_problem("brkrspc-instron.mit.edu")
+
+
+def test_every_account_that_starts_a_session_is_seen_at_once(local, fac, inst, monkeypatch):
+    """labt 2026.12.15.4: the PC's log-on is the check (IT, and the lab manager who trained them), so the defaults can
+    let accounts in; an account is recorded when its session starts, allowed or refused, before any request or the
+    session's end, and the admin page shows it as new until the accounts are marked reviewed."""
+    inst.reach_check = None
+    me = F.current_user()
+    assert local.act("set_admins", {"admins": []})["ok"]                # a user here, not a listed admin
+    monkeypatch.setenv("FAKE_ACCESS", "user")
+    with pytest.raises(sessions.Refused, match="not allowed"):        # the defaults' allowed: off, as made
+        sessions.Session(fac, serve=False)
+    rec = json.loads(fac.seen_path(me).read_text())
+    assert rec["refused"] == 1 and rec["sessions"] == 0 and "not allowed" in rec["last_refused"]["why"]
+    monkeypatch.delenv("FAKE_ACCESS")
+    assert local.act("set_defaults", {"defaults": {"allowed": True, "kinds": ["image", "focus"]}})["ok"]
+    monkeypatch.setenv("FAKE_ACCESS", "user")
+    s = sessions.Session(fac, serve=False)                               # allowed by the defaults
+    try:
+        monkeypatch.delenv("FAKE_ACCESS")
+        u = next(x for x in local.state()["users"] if F.norm(x["user"]) == F.norm(me))
+        assert u["new"] and u["sessions"] == 1 and u["refused"] == 1 and u["first_seen"] and not u["own"], u
+        assert u["requests"] == 0 and u["effective"]["allowed"]          # no request, no session's end yet
+    finally:
+        s.end("test")
+    assert local.act("mark_reviewed", {})["ok"] and local.state()["users_reviewed"]
+    assert not next(x for x in local.state()["users"] if F.norm(x["user"]) == F.norm(me))["new"]
+    assert fac.policy_log(1)[0]["change"] == "accounts marked reviewed"
+
+
+def test_an_own_row_from_the_defaults(local, fac):
+    """The page's "Own row" for an account on the defaults: its row starts as a copy of them, to be edited."""
+    assert local.act("set_defaults", {"defaults": {"allowed": True, "kinds": ["image"], "session_hours_max": 2}})["ok"]
+    assert local.act("row_from_defaults", {"user": "PC\\cat"})["ok"]
+    assert fac.load_policy()[0]["users"]["PC\\cat"] == {"allowed": True, "kinds": ["image"], "session_hours_max": 2}
+    with pytest.raises(ValueError, match="has its own row already"):
+        local.act("row_from_defaults", {"user": "pc\\CAT"})
+    assert "from the defaults" in fac.policy_log(1)[0]["change"]

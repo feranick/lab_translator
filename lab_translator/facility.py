@@ -781,18 +781,86 @@ class Facility:
                         for c in cols])
         return buf.getvalue()
 
+    # ------------------------------------------------------------ accounts seen (labt 2026.12.15.4)
+    # The PC's log-on is the check (IT and the lab manager who trained them decide who logs on: Nicola, 2026-12-15),
+    # so the policy's defaults can let every account in; what an admin needs is to see each account as soon as it
+    # starts a session, allowed or refused, and to override it. A session writes its account's record when it starts:
+    # usage\<account>.seen.json (one file per account, written by that account: no two writers), beside its usage.
+    def seen_path(self, user: str) -> Path:
+        return self.usage_dir() / f"{safe_name(user)}.seen.json"
+
+    def record_seen(self, user: str, refused: str | None = None, mode: str = "user") -> None:
+        """The account started a session (or tried: `refused`, why). Facility mode only; a failure never stops it."""
+        try:
+            if not self.active() or not user:
+                return
+            now = time.strftime("%Y-%m-%dT%H:%M:%S")
+            p = self.seen_path(user)
+            rec = store.read_json(p) or {}
+            rec = {"user": user, "first_seen": rec.get("first_seen") or now, "last_seen": now, "mode": mode,
+                   "sessions": int(rec.get("sessions") or 0) + (0 if refused else 1),
+                   "refused": int(rec.get("refused") or 0) + (1 if refused else 0),
+                   "last_refused": ({"time": now, "why": refused[:300]} if refused else rec.get("last_refused"))}
+            p.parent.mkdir(parents=True, exist_ok=True)
+            store.write_json(p, rec)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def read_seen(self) -> dict:
+        """{norm(account): its seen record}."""
+        out: dict = {}
+        if not self.folder() or not self.usage_dir().exists():
+            return out
+        for f in self.usage_dir().glob("*.seen.json"):
+            rec = store.read_json(f)
+            if isinstance(rec, dict) and rec.get("user"):
+                out[norm(rec["user"])] = rec
+        return out
+
+    def reviewed_path(self) -> Path:
+        return self.folder() / "users_reviewed.json"
+
+    def users_reviewed(self) -> str | None:
+        """When an admin last marked the accounts reviewed (the admin page's Users: newer ones are "new")."""
+        return (store.read_json(self.reviewed_path()) or {}).get("time")
+
+    def mark_users_reviewed(self, by: str) -> str:
+        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+        store.write_json(self.reviewed_path(), {"time": now, "by": by})
+        store.append_jsonl(self.policy_log_path(), {"time": now, "by": by, "change": "accounts marked reviewed"})
+        return now
+
     def known_users(self, pol: dict | None) -> list:
-        """Every account the policy lists or that ran a request here, with its last use and number of requests."""
+        """Every account the policy lists, that started a session or ran a request here: its first and last seen,
+        last use, sessions, requests, refusals, whether it has a row of its own, and whether it is new (first seen
+        after the accounts were last marked reviewed)."""
+        reviewed = self.users_reviewed() or ""
         seen: dict = {}
+
+        def entry(name):
+            return seen.setdefault(norm(name), {"user": name, "first_seen": None, "last_seen": None, "last_use": None,
+                                                "sessions": 0, "requests": 0, "refused": 0, "listed": False})
         for k in ((pol or {}).get("users") or {}):
-            seen.setdefault(norm(k), {"user": k, "last_use": None, "requests": 0})
+            entry(k)["listed"] = True
         for r in self.read_usage():
-            if r.get("type") == "session":
+            if not r.get("user"):
                 continue
-            e = seen.setdefault(norm(r.get("user")), {"user": r.get("user"), "last_use": None, "requests": 0})
+            e = entry(r.get("user"))
+            if r.get("type") == "session":
+                e["sessions"] += 1
+                continue
             e["requests"] += 1
             if not e["last_use"] or str(r.get("start")) > str(e["last_use"]):
                 e["last_use"] = r.get("start")
+        for rec in self.read_seen().values():
+            e = entry(rec["user"])
+            e["first_seen"], e["last_seen"] = rec.get("first_seen"), rec.get("last_seen")
+            e["sessions"] = max(e["sessions"], int(rec.get("sessions") or 0))   # the record counts open ones too
+            e["refused"] = int(rec.get("refused") or 0)
+            if rec.get("last_refused"):
+                e["last_refused"] = rec["last_refused"]
+        for e in seen.values():
+            e["new"] = bool(e["first_seen"]) and str(e["first_seen"]) > reviewed and not e["listed"]
         return sorted(seen.values(), key=lambda e: norm(e["user"]))
 
 

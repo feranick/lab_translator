@@ -259,11 +259,22 @@ class Session:
     def __init__(self, fac: Facility, port: int | None = None, network_host: str | None = None, panel=None,
                  serve: bool = True):
         self.fac, self.inst, self.files = fac, fac.inst, Files(fac)
-        t, title = self.inst.tool, self.inst.title
+        t = self.inst.tool
         acc = fac.access()
         if not acc["facility"]:
             raise Refused(f"this PC has no facility folder: an admin makes it with `{t} admin init`")
         self.user, self.mode = acc["user"], acc["mode"]
+        try:
+            eff = self._admit()
+        except Refused as e:                          # tried and refused: the admin page shows it (2026.12.15.4)
+            fac.record_seen(self.user, refused=str(e), mode=self.mode)
+            raise
+        fac.record_seen(self.user, mode=self.mode)     # every account that starts a session, at once
+        self._setup(eff, port, network_host, panel, serve)
+
+    def _admit(self) -> dict:
+        """Who may start a session now: the policy (the account allowed), and nobody else's session or request."""
+        fac, title, t = self.fac, self.inst.title, self.inst.tool
         prof = self.inst.profile()
         pol, why = fac.load_policy(prof)
         if pol is None:
@@ -285,6 +296,10 @@ class Session:
         if h:
             raise Refused(f"{h['user']}'s request is running on {title} (since {h.get('since')}): wait for it to "
                           f"end, or ask them or {ASK.removeprefix('ask ')}")
+        return eff
+
+    def _setup(self, eff: dict, port, network_host, panel, serve: bool) -> None:
+        fac, t = self.fac, self.inst.tool
         hours = float(eff.get("session_hours_max") or DEFAULT_SESSION_H)
         if self.mode == "admin":
             hours = max(hours, ADMIN_SESSION_H)

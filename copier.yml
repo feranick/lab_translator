@@ -62,7 +62,7 @@ author:
 labt_version:
   type: str
   help: "The labt tag it pins (pyproject, the release workflow's client.yml@)"
-  default: "2026.12.15.3"
+  default: "2026.12.15.4"
 
 version:
   type: str
