@@ -305,3 +305,76 @@ effects of OMNIC's own stop), every study with a result, NaN refused, `order`, t
 command, the reporting rules; and the guide's order: the infrastructure as the test loop, a read-only first version,
 the chat right after reading. The labt pin left the workflow files: `client.yml@client-v1` builds the labt
 `pyproject.toml` pins, since a GitHub `uses:` cannot be a variable.
+
+## 12. Access from one place: domain groups and a signed roster (planned, Nicola, 2026-12-15)
+
+**The problem.** With tens of users per instrument, the admin adds each account by hand to each PC's policy
+(`C:\ProgramData\<tool>\policy.json`, the admin page's Users), and keeps six PCs in step. Opening an instrument to every
+account (Defaults: allowed) is not an option. **Given:** every user logs in to the instrument PCs with their MIT domain
+account (the policy already keys rows by `DOMAIN\user`); every instrument PC has the same shared Dropbox folder.
+
+**The design: two parts that work together.**
+
+1. **Groups in the policy (who may use an instrument).** A new top key `groups`, rows like `users`' (allowed, kinds,
+   unsupervised, request and session hours, limits), keyed by a domain group (`DOMAIN\phenom-users`). An account's
+   settings: the defaults, then every group row it is a member of, then its own `users` row, then each limit the
+   lowest of the instrument's, the policy's and its rows' (as now). Several groups combine permissively: allowed if
+   any allows, the kinds' union, each group limit the highest among them, unsupervised if any (a person in
+   `phenom-users` and `phenom-eds` gets both). A `users` row still wins, both ways (a personal cap, or
+   `allowed: false` for one person in an allowed group).
+   - **Membership from the account's own Windows token** (`GetTokenInformation(TokenGroups)` through ctypes, or `whoami
+     /groups /fo csv`): the domain security groups, nested ones included, as of that log-on. No directory queries, no
+     credentials, and it works with cached domain log-ons when the PC is off the network. The same trust as today:
+     the account's name already comes from the process that runs as it.
+   - **What it costs:** a change of membership takes effect at the user's next log-on (a new SSH connection is a new
+     log-on). An urgent removal goes in the roster's or the PC's `users` (`allowed: false`), which takes effect at
+     the next policy read.
+   - **Recorded:** each request's usage line names the group that allowed it, so the admin page's Users and Usage
+     show who used an instrument through which group.
+
+2. **A signed roster in the shared Dropbox (what each group may do, everywhere).** One file,
+   `<Dropbox>\labt\roster.json`, for every instrument: per tool (`phnt`, `ls6t`, `dsxt`, `ftirt`, `instront`, `innot`)
+   its `groups`, `users`, `defaults` and `admins`, in the policy's own format and validated by the same code. The
+   admin edits it on the Mac and signs it (`labt roster sign`, Ed25519 with `cryptography`, already a dependency; the
+   private key stays on the admin's computer). Each PC has the roster's path and the public key in its facility
+   (`facility.json`, set by `<tool> admin init` or the admin page).
+   - **On each PC:** every policy read checks the roster's time; a newer one whose signature holds is merged under the
+     PC's own policy (the PC's `limits` caps and its own rows still apply on top) and copied into the facility folder
+     (`roster.json`, the last good copy). A roster that fails its signature or validation is ignored and logged, and
+     the admin page says why. Dropbox not syncing (offline, its account logged off) leaves the last good copy, its
+     age on the admin page and in the session window after a set number of days.
+   - **Why signed:** the shared folder is writable by everyone who shares it; a signature makes the roster the
+     admin's alone, and a copied or edited file is refused.
+   - **The admin page** gets a Groups section and shows each row's source (roster or this PC), with the roster's
+     version and age; editing a roster row from one PC is refused (`labt roster` on the admin's computer does it).
+
+**The catch: Dropbox runs per Windows account.** The shared folder syncs while the account that owns it is logged
+on, and lies in that account's profile, which other accounts may not read. The roster must be readable by every
+account's translator. To settle at a PC (Q2); the ways out, in order:
+(a) the folder placed outside a profile (e.g. `C:\Dropbox`), readable by Users, synced by a lab account that stays
+logged on (switched, not logged off); (b) a scheduled task as the syncing account copying the roster into each
+facility folder when it changes; (c) no Dropbox on the PCs: the admin pushes the signed roster over SSH (`labt roster
+push phenom-pc raman-pc ...`, through each tool's `admin-feed`), the same file and checks.
+
+**Steps.**
+
+1. `facility`: `groups` in the policy (validated as `users`' rows); `account_groups()` from the token (Windows; empty
+   elsewhere, a test hook); `effective()` with the group layer; the usage line's `via`.
+2. Admin page: Groups (add, edit, remove; a group typed as `DOMAIN\name`); Users shows `via`.
+3. `lab_translator.roster`: the format, `sign`/`verify` (Ed25519), the merge under a PC's policy, the last good copy;
+   `labt roster keygen | sign | check | push` (a console script of labt's, run on the admin's computer).
+4. `facility.json`: `roster` (path) and `roster_key` (the public key); `<tool> admin init --roster PATH --key KEY`,
+   and the admin page's For admins.
+5. Tests: groups resolution (several groups, a `users` row over a group, `allowed: false`), a tampered roster refused,
+   an old roster kept when Dropbox is gone, the merge never above the PC's caps.
+6. At a PC: `whoami /groups` lists the lab's group (Q1); the roster read from Dropbox by a user's session (Q2); a
+   membership change seen after a new log-on.
+
+**Open.**
+
+| Id | Question | How |
+|---|---|---|
+| Q1 | Can the lab have domain security groups it manages itself (a Moira list mirrored into the domain, or groups made by the department's IT), and what are they called on the PCs? Without them, the roster lists accounts by name: still one place for every instrument, without the groups | ask IS&T or the department's IT; `whoami /groups` at a PC |
+| Q2 | On each PC, which account syncs the shared Dropbox, where is the folder, and can other accounts read it? | at a PC |
+| Q3 | Admins in the roster too (the page's Admins for every PC), or each PC's own? Changing a policy still needs an elevated Administrator at the PC | Nicola |
+| Q4 | Several groups: most permissive (proposed) or the first listed? | Nicola |
