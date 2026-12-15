@@ -311,7 +311,8 @@ the chat right after reading. The labt pin left the workflow files: `client.yml@
 **The problem.** With tens of users per instrument, the admin adds each account by hand to each PC's policy
 (`C:\ProgramData\<tool>\policy.json`, the admin page's Users), and keeps six PCs in step. Opening an instrument to every
 account (Defaults: allowed) is not an option. **Given:** every user logs in to the instrument PCs with their MIT domain
-account (the policy already keys rows by `DOMAIN\user`); every instrument PC has the same shared Dropbox folder.
+account (the policy already keys rows by `DOMAIN\user`); every instrument PC has the same shared Dropbox folder,
+**a mounted network drive that every account reads** (Nicola, 2026-12-15).
 
 **The design: two parts that work together.**
 
@@ -341,20 +342,23 @@ account (the policy already keys rows by `DOMAIN\user`); every instrument PC has
    - **On each PC:** every policy read checks the roster's time; a newer one whose signature holds is merged under the
      PC's own policy (the PC's `limits` caps and its own rows still apply on top) and copied into the facility folder
      (`roster.json`, the last good copy). A roster that fails its signature or validation is ignored and logged, and
-     the admin page says why. Dropbox not syncing (offline, its account logged off) leaves the last good copy, its
+     the admin page says why. The share out of reach (the PC offline, an SSH log-on refused by it) leaves the last good copy, its
      age on the admin page and in the session window after a set number of days.
    - **Why signed:** the shared folder is writable by everyone who shares it; a signature makes the roster the
      admin's alone, and a copied or edited file is refused.
    - **The admin page** gets a Groups section and shows each row's source (roster or this PC), with the roster's
      version and age; editing a roster row from one PC is refused (`labt roster` on the admin's computer does it).
 
-**The catch: Dropbox runs per Windows account.** The shared folder syncs while the account that owns it is logged
-on, and lies in that account's profile, which other accounts may not read. The roster must be readable by every
-account's translator. To settle at a PC (Q2); the ways out, in order:
-(a) the folder placed outside a profile (e.g. `C:\Dropbox`), readable by Users, synced by a lab account that stays
-logged on (switched, not logged off); (b) a scheduled task as the syncing account copying the roster into each
-facility folder when it changes; (c) no Dropbox on the PCs: the admin pushes the signed roster over SSH (`labt roster
-push phenom-pc raman-pc ...`, through each tool's `admin-feed`), the same file and checks.
+**Reading it from every account: the network drive (settled 2026-12-15).** The shared Dropbox folder is a mounted
+network drive every account reads, so each translator reads the roster itself, in whatever account it runs. Two things
+to keep in mind:
+- **A UNC path, not a drive letter**, in `facility.json` (`\\server\share\labt\roster.json`): a mapped letter exists
+  only in the log-on sessions that mapped it, not in an SSH log-on or a scheduled task.
+- **An SSH log-on with a key has no network credentials** (Windows' OpenSSH authenticates the key itself and never
+  gets the account's password or a Kerberos ticket), so the share may refuse it although the same account reads it
+  at the desktop. Then the facility folder's last good copy answers, refreshed by every read that can reach the share
+  (the session window, the desktop's own tools): a session at the PC keeps it current. If the share refuses SSH
+  log-ons, the roster's age shows it (step 6 checks it).
 
 **Steps.**
 
@@ -367,14 +371,14 @@ push phenom-pc raman-pc ...`, through each tool's `admin-feed`), the same file a
    and the admin page's For admins.
 5. Tests: groups resolution (several groups, a `users` row over a group, `allowed: false`), a tampered roster refused,
    an old roster kept when Dropbox is gone, the merge never above the PC's caps.
-6. At a PC: `whoami /groups` lists the lab's group (Q1); the roster read from Dropbox by a user's session (Q2); a
-   membership change seen after a new log-on.
+6. At a PC: `whoami /groups` lists the lab's group (Q1); the roster read by its UNC path from a user's desktop session
+   and over SSH with a key (Q2); a membership change seen after a new log-on.
 
 **Open.**
 
 | Id | Question | How |
 |---|---|---|
 | Q1 | Can the lab have domain security groups it manages itself (a Moira list mirrored into the domain, or groups made by the department's IT), and what are they called on the PCs? Without them, the roster lists accounts by name: still one place for every instrument, without the groups | ask IS&T or the department's IT; `whoami /groups` at a PC |
-| Q2 | On each PC, which account syncs the shared Dropbox, where is the folder, and can other accounts read it? | at a PC |
+| Q2 | ~~Can every account read the shared Dropbox?~~ **Yes** (2026-12-15): a mounted network drive. Still: its UNC path, and whether an SSH log-on with a key reads it (no network credentials) or only the last good copy answers there | `dir \\server\share` at the PC and over SSH |
 | Q3 | Admins in the roster too (the page's Admins for every PC), or each PC's own? Changing a policy still needs an elevated Administrator at the PC | Nicola |
 | Q4 | Several groups: most permissive (proposed) or the first listed? | Nicola |
