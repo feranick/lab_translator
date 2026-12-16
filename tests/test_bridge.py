@@ -1,5 +1,6 @@
 """bridge.py: the desktop-session bridge and its client (labt 2026.12.10.21, from dsxt's bridge, for ftirt and
 instront), and winsetup's way to start it in the desktop session."""
+import os
 import subprocess
 import sys
 import threading
@@ -358,3 +359,21 @@ def test_the_task_s_folder_is_made_before_the_task(monkeypatch, tmp_path):
     assert f"-WorkingDirectory {W._ps(exe.parent)}" in sent[-1]           # the install folder instead
     assert W.task_workdir(blocked / "x", tmp_path / "nowhere" / "x.exe", log) is None
     assert "-WorkingDirectory" not in W.desktop_task_script("t", "x.exe", workdir=W.task_workdir(None, "x.exe"))
+
+
+def test_an_installed_setup_on_the_path_connects_as_tool_mcp(tmp_path):
+    """duettat 2026-12-16: `<tool> connect` from the installed setup printed the full python.exe form; the installer's
+    connect.txt and the other translators' entries say `<tool>-mcp`. installed_on_path says when the short form works."""
+    inst = tmp_path / "Program Files" / "demot"
+    (inst / "python").mkdir(parents=True)
+    (inst / "bin").mkdir()
+    py = inst / "python" / "python.exe"
+    py.write_text("")
+    (inst / "bin" / "demot-mcp.cmd").write_text("")
+    on = os.pathsep.join(["/usr/bin", str(inst / "bin")])
+    assert W.installed_on_path("demot", py, path=on)
+    assert W.installed_on_path("demot", inst / "python" / "pythonw.exe", path=on)        # the window's Python
+    assert not W.installed_on_path("demot", py, path="/usr/bin")                         # bin not on the PATH
+    assert not W.installed_on_path("other", py, path=on)                                 # not this tool's setup
+    assert not W.installed_on_path("demot", tmp_path / "venv" / "bin" / "python", path=on)   # a pip install
+    assert W.remote_command("demot", "demot_translator", py, True) == "demot-mcp"

@@ -57,3 +57,11 @@ def test_only_series_cut():
         assert "all, series" in str(e)
     else:
         raise AssertionError("an unknown cut was taken")
+
+
+def test_the_reporting_note():
+    """labt 2026.12.16.1 (duettat C3): one fixed note, then a translator's own line."""
+    from lab_translator import reporting
+    assert "no link between two values" in reporting.NOTE and "no cause" in reporting.NOTE
+    assert reporting.note() == reporting.NOTE == reporting.note("  ")
+    assert reporting.note("Detectors by the software's names.") == reporting.NOTE + " Detectors by the software's names."

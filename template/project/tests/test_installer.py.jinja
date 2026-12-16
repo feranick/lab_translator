@@ -61,6 +61,23 @@ def test_{{ tool }}_connect_prints_and_writes_the_entry(capsys):
     assert text.strip() in out and "me@pc.example.org" in text and "-m {{ package }}.cli instrument'" in text
 
 
+def test_{{ tool }}_connect_gives_{{ tool }}_mcp_from_the_installed_setup(capsys, monkeypatch):
+    """duettat 2026-12-16: from the installed setup (its bin on the PATH) the entry is `{{ tool }}-mcp`, as the
+    installer's connect.txt; --full-path, or a pip install, gives this Python's full path (labt 2026.12.16.1)."""
+    from lab_translator import winsetup as W
+    monkeypatch.setattr(W, "installed_on_path", lambda tool, python=None, path=None: True)
+    assert cli.main(["connect", "--user", "me", "--host", "pc"]) == 0
+    out = capsys.readouterr().out
+    assert '"{{ tool }}-mcp"' in out and "-m {{ package }}.mcp_server" not in out
+    assert cli.main(["connect", "--user", "me", "--host", "pc", "--full-path"]) == 0
+    assert "-m {{ package }}.mcp_server" in capsys.readouterr().out
+    monkeypatch.setattr(W, "installed_on_path", lambda tool, python=None, path=None: False)
+    assert cli.main(["connect", "--user", "me", "--host", "pc"]) == 0
+    assert "-m {{ package }}.mcp_server" in capsys.readouterr().out
+    assert cli.main(["connect", "--user", "me", "--host", "pc", "--on-path"]) == 0
+    assert '"{{ tool }}-mcp"' in capsys.readouterr().out
+
+
 def test_an_update_in_progress_ends_{{ tool }}_at_once(tmp_path, monkeypatch):
     """{{ tool }}-installing beside the Python's folder: importing the package ends the process (exit 75)."""
     (tmp_path / "python").mkdir()

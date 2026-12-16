@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -316,6 +317,41 @@ def this_host() -> str:
     import socket
     full = socket.getfqdn()
     return full if "." in full else socket.gethostname()
+
+
+def _machine_path() -> list:
+    """The machine's PATH as the registry has it (Windows): what an SSH log-in starts with, even when this console
+    was opened before the setup added to it."""
+    if os.name != "nt":
+        return []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as k:
+            return str(winreg.QueryValueEx(k, "Path")[0]).split(";")
+    except OSError:
+        return []
+
+
+def installed_on_path(tool: str, python=None, path: str | None = None) -> bool:
+    """True when this Python is an installed setup's (<install>\\python\\python.exe), its <install>\\bin holds
+    <tool>-mcp.cmd, and that bin is on the PATH (this process's, or the machine's in the registry): `<tool> connect`
+    then gives `<tool>-mcp`, as the installer's connect.txt does, shorter and good after the setup folder moves
+    (duettat, 2026-12-16: its connect printed the full python.exe form, ftirt's entry `ftirt-mcp`). A pip install:
+    False (its Python is not in a setup's python folder). `path`: the PATH to look in (tests)."""
+    exe = Path(str(console_python(python or sys.executable)))
+    if exe.parent.name.lower() != "python":
+        return False
+    bindir = exe.parent.parent / "bin"
+    if not (bindir / f"{tool}-mcp.cmd").is_file():
+        return False
+    entries = (path.split(os.pathsep) if path is not None
+               else os.environ.get("PATH", "").split(os.pathsep) + _machine_path())
+
+    def same(e: str) -> bool:
+        e = os.path.expandvars(e.strip().strip('"'))
+        return bool(e) and os.path.normcase(os.path.normpath(e)) == os.path.normcase(os.path.normpath(str(bindir)))
+    return any(same(e) for e in entries)
 
 
 def remote_command(tool: str, package: str, python, on_path: bool, module: str = "mcp_server",

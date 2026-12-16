@@ -62,7 +62,7 @@ Copier asks these questions in step 3. Decide them first: the tool name and the 
 | `software` | the instrument's own software, as people call it: the installer and the bridge name it | | `DSX-BSW`, `OMNIC`, `Bluehill` |
 | `package` | the Python package | default `<tool>_translator`; it need not match the repository's name | `dsx_translator` in `olympusDSX10_translator` |
 | `prefix` | the environment variables' prefix (`<PREFIX>_MODE`, `<PREFIX>_HOME`...) | default the tool name in capitals | `LS6T`, `PHNT`, `DSXT` |
-| `port` | the HTTPS port of the facility session on the instrument PC | **one no other translator uses**, even on another PC | taken: 8643 (ls6t), 8773 (phnt), 8873 (dsxt), 8913 (ftirt), 8923 (instront), 8933 (innot) |
+| `port` | the HTTPS port of the facility session on the instrument PC | **one no other translator uses**, even on another PC | taken: 8643 (ls6t), 8773 (phnt), 8873 (dsxt), 8913 (ftirt), 8923 (instront), 8933 (innot), 8943 (psat), 8953 (duettat) |
 | `repo` | the repository's address: its releases hold the translator's labt-client | `https://github.com/<owner>/<repo>` | |
 | `author` | for `pyproject.toml` | | |
 | `labt_version` | the labt the translator pins | default: the tag you generate from; keep it | |

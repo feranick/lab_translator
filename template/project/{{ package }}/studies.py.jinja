@@ -24,6 +24,9 @@ GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at th
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
 WHOLE_IN_CHAT: tuple = ()
 CUT_IN_CHAT = "all"
+# A line of this instrument's own after labt's reporting note, in every `instrument` and `study_status` answer
+# (labt 2026.12.16.1: chats linked values of their own accord despite the instructions; the note travels with them).
+REPORTING = ""
 
 FORMAT = {
     "kinds": {
