@@ -13,7 +13,7 @@ authors = [{ name = "{{ author }}" }]
 {%- endif %}
 dependencies = [
     "lab_translator=={{ labt_version }}",           # labt: the facility layer (installer/labt.py fetches its tag)
-    # TEMPLATE: the instrument's own libraries (its SDK, numpy for its data...): as many as it needs
+    # the instrument's own libraries go below this line
 ]
 
 [project.optional-dependencies]

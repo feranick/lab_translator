@@ -241,7 +241,7 @@ short:
 | `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it; keep the template's reporting rules (the software's units and words, a cause never guessed, nothing about the software it was not told) as they are, and put the instrument's own in `studies.REPORTING_RULES` (bullets, after the template's), so they merge at each `copier update` |
 | `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
 | `<package>/session.py`, `<package>/bridge.py` | what a person at the PC sees of the instrument in the session window: `bridge.info()` puts it in the bridge's heartbeat, `Panel.rows` shows it (never a call to the instrument from the window: `GUIDE.md` section 3) |
-| `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
+| `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), below `pyproject.toml`'s line `# the instrument's own libraries go below this line` (keep that line: it keeps labt's pin apart from them, so a pin move merges at `copier update`), its checks at install time |
 | `installer/`, `INSTALL.md` | what the installer does for this instrument (step 6) |
 | `.github/workflows/release.yml` | the client's title and keywords; the installer job's request on the simulator, with the instrument's kinds |
 

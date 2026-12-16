@@ -49,7 +49,10 @@ question), `profile.py` (the instrument's limits), `facility.py` (the `Limit`s a
 `runner.py` (`KIND_RUNNERS`), `mcp_server.py` (`INSTRUCTIONS`), `bridge.py` (the verbs in the desktop session),
 `session.py` (`Panel.rows`: the instrument in the session window), `winsetup.py` (the imports and checks at install),
 `installer/` (the instrument's own steps),
-`.github/workflows/release.yml` (the client's title and keywords), `pyproject.toml` (the instrument's libraries).
+`.github/workflows/release.yml` (the client's title and keywords), `pyproject.toml` (the instrument's libraries: its
+SDK, numpy for its data..., as many as it needs, **below the line `# the instrument's own libraries go below this
+line`**; keep that line, right under labt's pin: it keeps the pin apart from them, so a pin move merges at `copier
+update`, where the two side by side conflicted at every labt version).
 
 ## 3. Finding the control surface
 
@@ -257,6 +260,7 @@ labt's white paper (`docs/archive/ADOPTING_LABT.md`, section 7) lists each with 
 | a chat links two values or gives a cause of its own ("as you'd expect with the shutters closed", duettat) | labt's `reporting` note in every `instrument` and `study_status` answer (2026.12.16.1); the instrument's own line in `studies.REPORTING`; a new chat's check: section 6 |
 | `{{ tool }} connect` printed the full python.exe form from the installed setup (duettat) | it gives `{{ tool }}-mcp` when the setup's bin is on the PATH (labt 2026.12.16.1); `--full-path` for the other |
 | `copier update` marks CHANGELOG.md's whole table, or the INSTRUCTIONS' reporting bullets, as a conflict (duettat) | CHANGELOG.md, planning.md and README.md are the project's own (never overwritten, labt 2026.12.16.2); the instrument's reporting lines in `studies.REPORTING_RULES` |
+| every labt pin move conflicts in `pyproject.toml` (the pin's line beside the instrument's libraries) | the libraries below `# the instrument's own libraries go below this line`, which stays (labt 2026.12.16.3) |
 | a results table cut to 30 rows in the chat (instront) | `studies.WHOLE_IN_CHAT` names it (or `CUT_IN_CHAT = "series"`): section 6 |
 | the template's tests rewritten for the instrument's kinds, conflicting at every `copier update` (instront) | the kinds in `tests/this_instrument.py` (yours: never overwritten); the template's tests unchanged: section 6 |
 
