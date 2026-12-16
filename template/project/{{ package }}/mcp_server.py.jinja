@@ -12,7 +12,7 @@ import argparse
 import functools
 import inspect
 
-from . import api
+from . import api, studies
 
 try:  # MCP Python SDK 2.x
     from mcp.server.mcpserver import MCPServer as _Server
@@ -22,7 +22,7 @@ except ImportError:  # 1.x
     from mcp.server.fastmcp.exceptions import ToolError
 
 # TEMPLATE: what {{ title }} does, the kinds, and anything the chat's LLM must never do on this instrument.
-INSTRUCTIONS = """{{ tool }} runs studies on {{ title }} ({{ instrument_name }}).
+_INSTRUCTIONS = """{{ tool }} runs studies on {{ title }} ({{ instrument_name }}).
 
 Only these tools reach the instrument. Never use scripts, shell commands, UI automation or the instrument's own
 files yourself: they bypass {{ tool }}'s checks and the operator. If no tool does it, say so; do not look for a way.
@@ -44,6 +44,7 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
 - compacted in an answer: those lists are evenly spaced items of longer ones (shown of how many, the first and the
   last among them), the full data in the request's results on the instrument PC: never present them as every value,
   nor compute a result from them as if complete.
+@@REPORTING_RULES@@
 
 The go-ahead: some kinds need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
@@ -54,6 +55,16 @@ Limits come from the profile a person reviewed; you cannot change them. On a sha
 through labt-client) the limits are this account's, set by the instrument's admin: a refusal says so and whom to
 ask; never suggest a way around it."""
 
+
+def instructions(rules: str = "") -> str:
+    """INSTRUCTIONS with {{ title }}'s own reporting lines after the template's (studies.REPORTING_RULES: its software's
+    names and units, what never to rename...). The template's bullets stay as they are, so a later change to them
+    merges at `copier update` (duettat 2026-12-16: its own edits to these bullets conflicted with the template's)."""
+    lines = "\n".join(line.rstrip() for line in (rules or "").strip("\n").splitlines())
+    return _INSTRUCTIONS.replace("@@REPORTING_RULES@@\n", lines + "\n" if lines.strip() else "")
+
+
+INSTRUCTIONS = instructions(getattr(studies, "REPORTING_RULES", ""))
 server = _Server("{{ tool }}", instructions=INSTRUCTIONS)
 USER_TOOLS = ("study_format", "validate_studies", "instrument", "run_studies", "study_status", "confirm", "cancel",
               "jobs")       # what a facility user's session serves (labt.sessions.MCPTools)

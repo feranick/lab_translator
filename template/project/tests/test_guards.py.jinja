@@ -80,6 +80,16 @@ def test_a_dialog_of_the_software_refuses_a_request_and_shows():
 
 
 
+def test_the_instrument_s_reporting_rules_follow_the_template_s():
+    """studies.REPORTING_RULES go after the template's own Reporting bullets (labt 2026.12.16.2: duettat's own edits to
+    those bullets conflicted at each update); with none, the instructions read as the template's."""
+    from {{ package }} import mcp_server
+    assert "@@" not in mcp_server.INSTRUCTIONS
+    t = mcp_server.instructions("- Name each part as the software does.\n- Units: nm, µA.\n")
+    assert t.index("as if complete.") < t.index("- Name each part") < t.index("- Units: nm, µA.") < t.index("The go-ahead")
+    assert "as if complete.\n\nThe go-ahead" in mcp_server.instructions("") and "\n\n\n" not in t
+
+
 def test_the_reporting_note_travels_with_the_values(monkeypatch):
     """duettat C3 (2026-12-16): new chats linked two values of their own accord ("0 µA, as you'd expect with the
     shutters closed") despite the instructions and the tool's description; labt's note now rides in every

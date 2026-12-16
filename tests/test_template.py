@@ -32,3 +32,11 @@ def test_a_generated_translator_passes_its_tests(tmp_path):
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"], cwd=out, env=env,
                        capture_output=True, text=True, timeout=540)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
+
+
+def test_an_update_keeps_the_project_s_own_files():
+    """duettat 2026-12-16: CHANGELOG.md's first row named the labt version, so every `copier update` marked the
+    project's whole table as a conflict; planning.md and README.md are the project's own from the start too."""
+    import yaml
+    skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
+    assert {"tests/this_instrument.py", "CHANGELOG.md", "planning.md", "README.md"} <= set(skip)

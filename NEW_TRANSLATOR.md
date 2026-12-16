@@ -238,7 +238,7 @@ short:
 | `tests/this_instrument.py` | the kinds and simulator settings the template's tests use (a quick study, a lasting one, one with the go-ahead, refusals, numbers, a limit, a reading, a STOP's side effect; None skips): yours, never overwritten by `copier update`, so the template's tests stay labt's and update without conflict |
 | `<package>/profile.py` | the instrument's own limits (a person who knows the instrument sets them: `reviewed: true`) |
 | `<package>/facility.py` | each limit an admin may lower per account (`LIMITS`); what stops a session reaching the instrument (`_reach`) |
-| `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it; keep the reporting rules (the software's units and words, a cause never guessed, nothing about the software it was not told) |
+| `<package>/mcp_server.py` | `INSTRUCTIONS`: what the instrument does, its kinds, what a chat must never do on it; keep the template's reporting rules (the software's units and words, a cause never guessed, nothing about the software it was not told) as they are, and put the instrument's own in `studies.REPORTING_RULES` (bullets, after the template's), so they merge at each `copier update` |
 | `<package>/bridge.py` | the instrument's verbs, if its software answers only in its desktop session (step 7) |
 | `<package>/session.py`, `<package>/bridge.py` | what a person at the PC sees of the instrument in the session window: `bridge.info()` puts it in the bridge's heartbeat, `Panel.rows` shows it (never a call to the instrument from the window: `GUIDE.md` section 3) |
 | `<package>/winsetup.py`, `pyproject.toml` | the instrument's own libraries (as many as it needs), its checks at install time |
