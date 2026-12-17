@@ -61,10 +61,28 @@ def test_get_file_gives_the_request_s_own_files_only(monkeypatch):
     assert "another account's" in api.get_file(rid, "request.json")["errors"][0]
 
 
-def test_the_instrument_s_plot_pages_are_where_its_results_say():
-    """this_instrument.PLOT: a study of {{ title }}'s own whose result names its plot page(s)."""
+def _yes_until_finished(r, timeout: float = 60.0) -> dict:
+    """The request to its end, its go-ahead answered yes from the chat each time it asks (chat answers on)."""
+    import time
+    end = time.monotonic() + timeout
+    while True:
+        st = api.study_status(r["request"], wait_s=1)
+        if st["state"] in R.FINISHED:
+            return st
+        q = st.get("awaiting_confirmation")
+        if q:
+            ok = api.confirm(r["request"], "yes", q["question_id"])
+            assert ok["ok"], ok
+        assert time.monotonic() < end, f"request {r['request']} did not end within {timeout:g} s: {st}"
+
+
+def test_the_instrument_s_plot_pages_are_where_its_results_say(chat_answers):
+    """this_instrument.PLOT: a study of {{ title }}'s own whose result names its plot page(s). Its kind may need the
+    go-ahead (duettat's measuring kinds, 2026-12-17: the person puts the cuvette in): answered yes here, as
+    test_requests does, so any measuring kind can be PLOT (labt 2026.12.17.4)."""
     needs("PLOT")
-    st = _finished(api.run_studies({"p": I.PLOT}, wait_s=0, inline=True))
+    st = _yes_until_finished(api.run_studies({"p": I.PLOT}, wait_s=0, inline=True))
+    assert st["state"] == "finished", st
     files = [x for r in st["results"].values() for x in _plot_files(r)]
     assert files, f"no plot_file in {st['results']}"
     f = api.STORE.find(st["request"])
