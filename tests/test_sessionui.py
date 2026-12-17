@@ -141,3 +141,131 @@ def test_the_facility_window_can_open_minimized():
     import inspect
     assert inspect.signature(sessionui.main).parameters["minimized"].default is False
     assert inspect.signature(sessionui.single).parameters["minimized"].default is False
+
+
+# ---- the panel's own actions (phnt 2026.12.17.1: its sample exchange; labt 2026.12.17.1)
+class Acting:
+    """A panel with two actions of its own, as phnt's sample exchange."""
+
+    def __init__(self, answer=None):
+        self.answer_with, self.acted = answer, []
+
+    def actions(self):
+        return [{"id": "unload", "label": "Unload sample"}, {"id": "load", "label": "Load sample", "enabled": False},
+                {"id": "unload", "label": "twice"}, {"label": "no id"}, "not a dict"]
+
+    def act(self, action_id):
+        self.acted.append(action_id)
+        if isinstance(self.answer_with, Exception):
+            raise self.answer_with
+        return self.answer_with
+
+
+IDLE = {"rows": [], "request": {"request": "r0", "line": "r0: finished", "can_answer": False, "can_stop": False}}
+
+
+def test_a_panel_s_actions_are_buttons_while_no_request_runs(s):
+    acts = sessionui.panel_actions(Acting())
+    assert acts == [{"id": "unload", "label": "Unload sample", "enabled": True},
+                    {"id": "load", "label": "Load sample", "enabled": False}]       # malformed and repeated ids left out
+    t = sessionui.texts(s, IDLE, actions=acts)                                     # a finished request: shown
+    assert [(b["id"], b["enabled"]) for b in t["actions"]] == [("unload", True), ("load", False)]
+    assert sessionui.texts(s, {}, actions=acts)["actions"]                         # nothing shown at all: shown
+    assert sessionui.texts(s, VIEW, actions=acts)["actions"] == []                 # a request runs: none
+    asking = {"request": {"request": "r2", "question": "Unload?", "can_answer": True}}
+    assert sessionui.texts(s, asking, actions=acts)["actions"] == []
+    assert not any(b["enabled"] for b in sessionui.texts(s, IDLE, actions=acts, acting=True)["actions"])
+    assert sessionui.texts(s, IDLE)["actions"] == []                               # a panel without actions: none
+    s.end("ended at the Fake")
+    assert sessionui.texts(s, IDLE, actions=acts)["actions"] == []                 # the session ended: none
+    one = sessionui.single_texts("fakt", "the Fake", "1", {"state": "idle"}, IDLE, [], actions=acts)
+    assert [b["id"] for b in one["actions"]] == ["unload", "load"]
+    assert sessionui.single_texts("fakt", "the Fake", "1", {}, VIEW, [], actions=acts)["actions"] == []
+    assert sessionui.single_texts("fakt", "the Fake", "1", {}, IDLE, [], actions=acts, ending=True)["actions"] == []
+
+
+def test_no_actions_from_a_panel_without_them_or_failing():
+    class Old:
+        def view(self):
+            return {}
+
+    class Broken(Acting):
+        def actions(self):
+            raise OSError("share gone")
+
+    class NoAct:
+        def actions(self):
+            return [{"id": "x", "label": "X"}]
+    assert sessionui.panel_actions(None) == [] and sessionui.panel_actions(Old()) == []
+    assert sessionui.panel_actions(Broken()) == [] and sessionui.panel_actions(NoAct()) == []
+
+    class Many(Acting):
+        def actions(self):
+            return [{"id": str(i), "label": str(i)} for i in range(10)]
+    assert len(sessionui.panel_actions(Many())) == sessionui.MAX_ACTIONS
+
+
+def test_an_action_s_click_calls_act_and_says_what_came_of_it():
+    p = Acting({"ok": True, "request": "20261217_011500_1_ab", "next": "the question waits in the window"})
+    assert sessionui.act(p, "unload", "Unload sample") == "Unload sample: request 20261217_011500_1_ab started"
+    assert p.acted == ["unload"]
+    p = Acting({"ok": False, "error": "a survey is active: end it first"})
+    assert sessionui.act(p, "unload", "Unload sample") == "a survey is active: end it first"
+    assert sessionui.act(Acting(RuntimeError("no runner")), "load", "Load sample") == "RuntimeError: no runner"
+    assert sessionui.act(Acting(None), "load", "Load sample") == "Load sample: done"
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="no display")
+def test_the_action_buttons_in_a_window(s):               # pragma: no cover - needs a display
+    """The buttons are built, greyed while an action runs (in its own thread), and its line comes back."""
+    import threading
+    import tkinter as tk
+    gate = threading.Event()
+
+    class Slow(Acting):
+        def act(self, action_id):
+            gate.wait(5)
+            return {"ok": True, "request": "r9"}
+    root = tk.Tk()
+    try:
+        row = sessionui.ActionRow(root, Slow())
+        acts = sessionui.panel_actions(row.panel)
+        row.show(sessionui.action_buttons(acts, IDLE))
+        assert [str(w.cget("text")) for w in row.buttons.values()] == ["Unload sample", "Load sample"]
+        assert str(row.buttons["load"].cget("state")) == "disabled"
+        row.buttons["unload"].invoke()
+        assert row.acting                                          # the window's thread is free meanwhile
+        row.show(sessionui.action_buttons(acts, IDLE, acting=row.acting))
+        assert str(row.buttons["unload"].cget("state")) == "disabled"
+        row.buttons["unload"].invoke()                             # a second click while acting: nothing
+        gate.set()
+        for _ in range(50):
+            if not row.acting:
+                break
+            time.sleep(0.05)
+        assert row.poll() == "Unload sample: request r9 started" and row.poll() is None
+        row.show(sessionui.action_buttons(acts, VIEW))             # the request runs: the buttons go
+        assert row.buttons == {}
+    finally:
+        root.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="no display")
+def test_the_facility_window_shows_a_panel_s_actions(s, monkeypatch):   # pragma: no cover - needs a display
+    import threading
+    monkeypatch.setattr(sessionui, "END_ANSWER_S", 0.5)
+    seen = []
+
+    class P(Acting):
+        def view(self):
+            return IDLE
+
+        def actions(self):
+            seen.append(time.monotonic())
+            return super().actions()
+
+        def close(self):
+            seen.append("closed")
+    threading.Timer(2.5, lambda: s.end("test window")).start()
+    assert sessionui.main(s, P()) == 0
+    assert len(seen) >= 2 and seen[-1] == "closed"                  # asked each second, then closed

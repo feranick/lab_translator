@@ -17,6 +17,16 @@ body is the view's "request" dict the window was showing when the button was pre
 so any key the panel put there (ls6t's question "seq") comes back and the panel answers only that question; a
 stop/answer without body is called without it. A dict returned with "ok" false: its "error" shows on the window.
 
+**Actions of the panel's own** (phnt 2026.12.17.1, its sample exchange; labt 2026.12.17.1), optional: actions() ->
+[{"id": "unload", "label": "Unload sample"}, ...] (an "enabled": False greys one out), shown as buttons under the
+request, only while no request runs (nothing to stop or answer) and the session goes on; a click calls act(id) in a
+thread of its own (the window goes on), its buttons greyed until it returns; a dict with "ok" false shows its
+"error", one with a "request" says it started. A panel without actions() shows none. Like view(), **actions() never
+waits**. act() starts a request (phnt: `api.exchange`) and refuses by itself when the instrument is busy: the buttons
+are hidden while a request runs, not locked against one starting from the chat a moment later. A step that changes the
+instrument asks its question through that request, as usual (Yes after a short delay). Only in the windows at the PC:
+the browser panel on the network port has none.
+
 **`panel.view()` must never wait** (ftirt 2026.12.11.48: the whole desktop slowed down): it runs on the window's thread
 every second, in the process that also serves the bridge. No verb, no call to the instrument or its software (DDE,
 UI Automation, an SDK), no network: what it shows comes from files (the bridge's heartbeat, whose `instrument` is
@@ -82,8 +92,9 @@ def set_on_top(s: Session, on: bool) -> None:
         pass
 
 
-def texts(s: Session, view: dict, now: float | None = None, asked_at: float | None = None) -> dict:
-    """Everything the window shows, from the session and the translator's view."""
+def texts(s: Session, view: dict, now: float | None = None, asked_at: float | None = None,
+          actions: list | None = None, acting: bool = False) -> dict:
+    """Everything the window shows, from the session and the translator's view (actions: panel_actions)."""
     now = time.time() if now is None else now
     inst = s.inst
     out = {"title": f"{inst.tool} session: {s.display}",
@@ -115,6 +126,7 @@ def texts(s: Session, view: dict, now: float | None = None, asked_at: float | No
     out["no"] = asking
     out["stop"] = bool(rv.get("can_stop"))
     out["stop_bg"] = STOP_RED if out["stop"] else STOP_IDLE
+    out["actions"] = action_buttons(actions or [], view, acting, over=bool(s.ended))
     return out
 
 
@@ -147,6 +159,93 @@ def stop_request(panel, request, shown: dict) -> str:
     except Exception as e:  # noqa: BLE001
         rv = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     return _told(rv, "STOP sent")
+
+
+MAX_ACTIONS = 6
+
+
+def panel_actions(panel) -> list[dict]:
+    """The panel's own actions as [{"id", "label", "enabled"}]: none without actions(), or when it fails or gives
+    something else; at most MAX_ACTIONS, an id at most once."""
+    fn = getattr(panel, "actions", None) if panel is not None else None
+    if not callable(fn) or not callable(getattr(panel, "act", None)):
+        return []
+    try:
+        got = fn()
+    except Exception:  # noqa: BLE001 - no buttons rather than a broken window
+        return []
+    out, seen = [], set()
+    for a in got if isinstance(got, (list, tuple)) else []:
+        if not isinstance(a, dict):
+            continue
+        aid, label = str(a.get("id") or "").strip(), str(a.get("label") or "").strip()
+        if aid and label and aid not in seen:
+            seen.add(aid)
+            out.append({"id": aid, "label": label, "enabled": a.get("enabled", True) is not False})
+    return out[:MAX_ACTIONS]
+
+
+def action_buttons(actions: list[dict], view: dict, acting: bool = False, over: bool = False) -> list[dict]:
+    """The buttons the window shows: the actions while no request runs (nothing to stop or answer) and the session
+    goes on (over: ended, or ending); each enabled unless greyed by the panel or while one is acting."""
+    rv = view.get("request") or {}
+    if over or rv.get("can_stop") or rv.get("can_answer"):
+        return []
+    return [dict(a, enabled=bool(a.get("enabled", True)) and not acting) for a in actions]
+
+
+def act(panel, action_id: str, label: str = "") -> str:
+    """A click on one of the panel's actions: panel.act(id); the line to show."""
+    label = label or action_id
+    try:
+        rv = panel.act(action_id)
+    except Exception as e:  # noqa: BLE001
+        rv = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    if isinstance(rv, dict) and rv.get("ok") is not False and rv.get("request"):
+        return f"{label}: request {rv['request']} started"
+    return _told(rv, f"{label}: done")
+
+
+class ActionRow:
+    """The buttons of the panel's actions in a Tk frame (both windows): rebuilt when the actions change, their state
+    set each second; a click runs act() in a thread, its line picked up by poll() on the window's thread."""
+
+    def __init__(self, parent, panel):
+        import tkinter as tk
+        self.tk, self.panel = tk, panel
+        self.frame = tk.Frame(parent)
+        self.frame.pack(fill="x", pady=(2, 4))
+        self.key, self.buttons, self.acting, self.said = None, {}, False, None
+
+    def _click(self, aid: str, label: str):
+        if self.acting:
+            return
+        self.acting = True
+        import threading
+
+        def run():
+            line = act(self.panel, aid, label)
+            self.said, self.acting = line, False
+        threading.Thread(target=run, daemon=True).start()
+
+    def show(self, buttons: list[dict]):
+        key = tuple((b["id"], b["label"]) for b in buttons)
+        if key != self.key:
+            for w in self.buttons.values():
+                w.destroy()
+            self.buttons = {}
+            for b in buttons:
+                w = self.tk.Button(self.frame, text=b["label"],
+                                   command=lambda i=b["id"], lb=b["label"]: self._click(i, lb))
+                w.pack(side="left", padx=(0, 6))
+                self.buttons[b["id"]] = w
+            self.key = key
+        for b in buttons:
+            self.buttons[b["id"]].configure(state="normal" if b["enabled"] else "disabled")
+
+    def poll(self) -> str | None:
+        line, self.said = self.said, None
+        return line
 
 
 def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_after: float | None = None) -> int:
@@ -244,6 +343,7 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_a
     no_b = tk.Button(qrow, text="No, do not run", width=14, command=lambda: ans(False))
     yes_b.pack(side="left")
     no_b.pack(side="left", padx=6)
+    acts = ActionRow(now_box, panel)
 
     def stop():
         say(stop_request(panel, state["req"], state["shown"]) if panel is not None else "STOP sent")  # no dialog
@@ -333,7 +433,11 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_a
         if key != state["asked"]:
             state["asked"], state["asked_at"] = key, time.time()
         state["req"], state["shown"] = rv.get("request"), dict(rv)
-        t = texts(s, v, asked_at=state["asked_at"])
+        t = texts(s, v, asked_at=state["asked_at"], actions=panel_actions(panel), acting=acts.acting)
+        acts.show(t["actions"])
+        done = acts.poll()
+        if done:
+            say(done)
         hdr.configure(text=t["header"])
         sub.configure(text=t["sub"])
         code_left.configure(text=t["code"] if not s.ended else "")
@@ -402,8 +506,9 @@ def log_tail(folder, n: int = LOG_LINES) -> list[str]:
 
 def single_texts(tool: str, title: str, version: str, hb: dict | None, view: dict, log: list[str],
                  now: float | None = None, asked_at: float | None = None, ending: bool = False,
-                 sim: bool = False) -> dict:
-    """Everything the single-mode window shows: the bridge's heartbeat, the translator's view, the last steps."""
+                 sim: bool = False, actions: list | None = None, acting: bool = False) -> dict:
+    """Everything the single-mode window shows: the bridge's heartbeat, the translator's view, the last steps, the
+    panel's actions (panel_actions)."""
     now = time.time() if now is None else now
     rows = [("Bridge", bridge_line(hb))] + [(str(r[0]), str(r[1])) for r in (view.get("rows") or [])[:10]
                                             if len(r) >= 2]
@@ -420,6 +525,7 @@ def single_texts(tool: str, title: str, version: str, hb: dict | None, view: dic
             "no": asking,
             "stop": bool(rv.get("can_stop")) and not ending,
             "stop_bg": STOP_RED if rv.get("can_stop") and not ending else STOP_IDLE,
+            "actions": action_buttons(actions or [], view, acting, over=ending),
             "log": "\n".join(log) or "(none yet)",
             "leave": (f"Leaving {title}: lock the screen (Windows + L) or disconnect. Do not log off: that ends this "
                       "session, its bridge and the instrument's software."),
@@ -477,6 +583,7 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
     no_b = tk.Button(qrow, text="No, do not run", width=14, command=lambda: ans(False))
     yes_b.pack(side="left")
     no_b.pack(side="left", padx=6)
+    acts = ActionRow(now_box, panel)
 
     def stop():
         say(stop_request(panel, state["req"], state["shown"]))          # at once: no dialog (ls6t)
@@ -555,7 +662,12 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
             state["asked"], state["asked_at"] = key, time.time()
         state["req"], state["shown"] = rv.get("request"), dict(rv)
         t = single_texts(tool, title, version, store.read_json(Path(host.folder) / "heartbeat.json"), v,
-                         log_tail(host.folder), asked_at=state["asked_at"], ending=bool(state["t0"]), sim=sim)
+                         log_tail(host.folder), asked_at=state["asked_at"], ending=bool(state["t0"]), sim=sim,
+                         actions=panel_actions(panel), acting=acts.acting)
+        acts.show(t["actions"])
+        done = acts.poll()
+        if done:
+            say(done)
         rows.configure(text=t["rows"])
         warns.configure(text=t["warnings"])
         req.configure(text=t["request_line"])
