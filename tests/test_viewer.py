@@ -289,3 +289,136 @@ def test_the_window_s_tools_with_the_mouse(tmp_path):                 # pragma: 
         assert w.zoom is not None and w.zoom[2:] == V.full_view(w.series())[2:]
     finally:
         w.close()
+
+
+# ---- which installation a window runs (duettat at the Duetta, 2026-12-17: an old window outlived the update)
+def test_the_installed_versions_and_the_footer_s_note(tmp_path, monkeypatch):
+    import importlib
+    import sys
+    pkg = tmp_path / "fakepkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text('__version__ = "2026.01.01.1"\n', encoding="utf-8")
+    (pkg / "viewer.py").write_text("def collect():\n    return {}\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    collect = importlib.import_module("fakepkg.viewer").collect
+    try:
+        running = V.versions_running("fakt", collect)
+        assert running == {"labt": V.__version__, "fakt": "2026.01.01.1"}
+        assert V.versions_installed("fakt", collect) == running and V.stale_note(running, running) == ""
+        (pkg / "__init__.py").write_text('__version__ = "2026.01.02.1"\n', encoding="utf-8")   # the setup updated it
+        note = V.stale_note(running, V.versions_installed("fakt", collect))
+        assert note == "fakt 2026.01.02.1 is installed: close and reopen this window"
+        both = V.stale_note(running, {"labt": "2099.01.01.1", "fakt": "2026.01.02.1"})
+        assert both == "labt 2099.01.01.1 and fakt 2026.01.02.1 are installed: close and reopen this window"
+        assert V.stale_note(running, {"labt": None, "fakt": None}) == ""                  # unreadable: nothing said
+    finally:
+        sys.modules.pop("fakepkg.viewer", None)
+        sys.modules.pop("fakepkg", None)
+    assert V.disk_version(tmp_path / "none.py") is None
+    assert V.versions_running("fakt", dict) == {"labt": V.__version__}                    # no translator package
+
+
+def test_same_installation_by_the_open_window_s_record():
+    mine = {"labt": "2026.12.17.7", "duettat": "2026.12.17.10"}
+    assert V.same_installation({"versions": dict(mine)}, mine)
+    assert not V.same_installation({"versions": {"labt": "2026.12.17.4", "duettat": "2026.12.17.6"}}, mine)
+    assert not V.same_installation({"version": "2026.12.17.4"}, mine)                     # a window from before this
+    assert V.same_installation({"version": "2026.12.17.7"}, {"labt": "2026.12.17.7"})
+
+
+class _NoWindow:
+    """main()'s window, for tests without a display."""
+    opened = []
+
+    def __init__(self, tool, collect, folder, title="", every_s=1.0):
+        self.opened.append(folder)
+
+    def run(self, close_after=None):
+        return 0
+
+
+class _NoLife:
+    def watch_exit(self):
+        pass
+
+
+def _old_window(tmp_path, versions):
+    """Another process standing for a window left open from before an update, and its record."""
+    import subprocess
+    import sys
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    for _ in range(50):
+        if V.procs.started_at(p.pid):
+            break
+        time.sleep(0.05)
+    V.store.write_json(tmp_path / V.RECORD, {"pid": p.pid, "pid_started": V.procs.started_at(p.pid),
+                                             "time": time.time(), **versions})
+    return p
+
+
+def test_a_view_from_another_installation_replaces_the_open_one(tmp_path, monkeypatch):
+    import sys
+    import types
+    monkeypatch.setattr(V, "Window", _NoWindow)
+    monkeypatch.setattr(V, "REPLACE_WAIT_S", 0.5)
+    monkeypatch.setitem(sys.modules, "tkinter", sys.modules.get("tkinter") or types.ModuleType("tkinter"))
+    old = _old_window(tmp_path, {"version": "2026.12.17.4"})               # labt 2026.12.17.4's: no "versions"
+    try:
+        assert V.main("fakt", lambda: {}, tmp_path, lifecycle=_NoLife()) == 0
+        assert old.wait(10) is not None and _NoWindow.opened[-1] == tmp_path   # ended (it read no request), then ours
+        assert not (tmp_path / V.CLOSE).exists() and not (tmp_path / V.RECORD).exists()
+    finally:
+        old.kill()
+
+
+def test_a_view_of_the_same_installation_brings_the_open_one_forward(tmp_path, monkeypatch):
+    monkeypatch.setattr(V, "Window", _NoWindow)
+    collect = lambda: {}                                                    # noqa: E731
+    old = _old_window(tmp_path, {"version": V.__version__, "versions": V.versions_running("fakt", collect)})
+    try:
+        n = len(_NoWindow.opened)
+        assert V.main("fakt", collect, tmp_path, lifecycle=_NoLife()) == 1
+        assert old.poll() is None and (tmp_path / V.RAISE).exists() and len(_NoWindow.opened) == n
+    finally:
+        old.kill()
+
+
+@needs_display
+def test_an_open_window_closes_when_asked_and_says_a_newer_install(tmp_path, monkeypatch):   # pragma: no cover
+    monkeypatch.setattr(V, "versions_installed", lambda tool, collect: {"labt": "2099.01.01.1"})
+    w = V.Window("fakt", lambda: TWO, tmp_path, every_s=0.1)
+    seen = {}
+
+    def ask():
+        seen["footer"] = (w.footer.cget("text"), str(w.footer.cget("fg")))
+        V.store.write_json(tmp_path / V.CLOSE, {"pid": 1})
+    w.root.after(600, ask)
+    w.root.after(5000, w.close)                                             # a guard: the test fails, it does not hang
+    t0 = time.monotonic()
+    w.run()
+    assert time.monotonic() - t0 < 3 and not (tmp_path / V.CLOSE).exists()
+    assert seen["footer"] == ("labt 2099.01.01.1 is installed: close and reopen this window", "#b00020")
+
+
+@needs_display
+def test_the_setup_s_request_to_end_closes_a_view_window(tmp_path):     # pragma: no cover - needs a display
+    """duettat's first proposal (2026-12-17): the setup's end of the translator's processes ends the view window
+    too. The end script ends every process of the installation's Python; the window also reads labt's request to end
+    (lifecycle), also when the translator gave none."""
+    import subprocess
+    import sys
+    code = ("import sys, time; from lab_translator import viewer as V; from lab_translator.lifecycle import Lifecycle;"
+            f"sys.exit(V.main('fakt', lambda: {{}}, {str(tmp_path / 'home')!r}, every_s=0.2,"
+            f" lifecycle=Lifecycle('fakt', prefix={str(tmp_path)!r})))")
+    p = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        for _ in range(100):
+            if (tmp_path / "home" / V.RECORD).exists():
+                break
+            time.sleep(0.05)
+        assert p.poll() is None, "the window did not open"
+        time.sleep(0.3)
+        (tmp_path / "fakt-exit").write_text(str(time.time()), encoding="utf-8")     # what <tool>-end.ps1 writes
+        assert p.wait(10) == 0
+    finally:
+        p.kill()

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -47,7 +48,9 @@ MAX_DRAWN = 2000                     # points drawn per series (every n-th beyon
 X_TICKS, Y_TICKS = 5, 3
 COLOURS = ("#1f5fbf", "#c62828", "#2e7d32", "#8e24aa", "#ef6c00", "#00838f")
 INK, FRAME, GREY = "#444", "#bbb", "#888"
-RECORD, RAISE = "viewer.json", "viewer_raise"
+RECORD, RAISE, CLOSE = "viewer.json", "viewer_raise", "viewer_close"
+REPLACE_WAIT_S = 4.0                 # a window asked to close (another installation's) has this long before it is ended
+VERSION_EVERY_S = 5.0                # how often an open window looks at the versions installed
 NO_DATA = "no data yet"
 
 
@@ -382,10 +385,10 @@ def other(folder) -> dict | None:
     return None
 
 
-def _claim(folder) -> None:
+def _claim(folder, versions: dict | None = None) -> None:
     Path(folder).mkdir(parents=True, exist_ok=True)
     store.write_json(_record(folder), {"pid": os.getpid(), "pid_started": procs.started_at(), "time": time.time(),
-                                       "version": __version__})
+                                       "version": __version__, "versions": versions or {"labt": __version__}})
 
 
 def _release(folder) -> None:
@@ -405,6 +408,102 @@ def _raise_asked(folder) -> bool:
     except OSError:
         pass
     return True
+
+
+# ==================================================================== which installation a window runs
+# duettat at the Duetta (2026-12-17): after the setup's update, `duettat view` brought forward the window left open
+# from before, still labt 2026.12.17.4's, without the tools 2026.12.17.5 added. A window knows the versions it loaded
+# and reads the installed ones from their files: the footer says when they differ, and a `<tool> view` from another
+# installation replaces it (asked to close; a window from before this knew nothing of that and is ended).
+_VERSION = re.compile(r"""^__version__\s*=\s*["']([^"']+)["']""", re.M)
+
+
+def disk_version(init_py) -> str | None:
+    """__version__ as a package's __init__.py on disk says it now (None when it cannot be read)."""
+    try:
+        m = _VERSION.search(Path(init_py).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, TypeError):
+        return None
+    return m.group(1) if m else None
+
+
+def _translator(collect):
+    mod = getattr(collect, "__module__", None) or ""
+    return sys.modules.get(mod.split(".")[0]) if mod else None
+
+
+def versions_running(tool: str, collect) -> dict:
+    """What this process loaded: labt's version and the translator's (the package collect() comes from)."""
+    out = {"labt": __version__}
+    pkg = _translator(collect)
+    if pkg is not None and getattr(pkg, "__version__", None):
+        out[tool] = str(pkg.__version__)
+    return out
+
+
+def versions_installed(tool: str, collect) -> dict:
+    """The same, as the files installed now say (an update replaces them under a running window)."""
+    from . import __file__ as labt_init
+    out = {"labt": disk_version(labt_init)}
+    pkg = _translator(collect)
+    if pkg is not None and getattr(pkg, "__file__", None):
+        out[tool] = disk_version(pkg.__file__)
+    return out
+
+
+def stale_note(running: dict, installed: dict) -> str:
+    """"labt X is installed: close and reopen this window" when what is installed differs from what runs; else ""."""
+    newer = [f"{k} {v}" for k, v in installed.items() if v and running.get(k) and v != running[k]]
+    if not newer:
+        return ""
+    return f"{' and '.join(newer)} {'is' if len(newer) == 1 else 'are'} installed: close and reopen this window"
+
+
+def same_installation(rec: dict, running: dict) -> bool:
+    """The open window (its record) runs what this process runs. A record from before 2026.12.17.7 has labt's
+    version only."""
+    if "versions" in rec:
+        return rec["versions"] == running
+    return rec.get("version") == running.get("labt") and set(running) == {"labt"}
+
+
+def _close_asked(folder) -> bool:
+    p = Path(folder) / CLOSE
+    if not p.exists():
+        return False
+    try:
+        p.unlink()
+    except OSError:
+        pass
+    return True
+
+
+def replace(folder, rec: dict, wait_s: float = REPLACE_WAIT_S) -> bool:
+    """The open window of another installation closed: asked (it closes at its next second), else ended (a window
+    from before 2026.12.17.7 does not read the request; it is this account's, read only: only its zoom and marks
+    are lost). True when it is gone."""
+    try:
+        store.write_json(Path(folder) / CLOSE, {"pid": os.getpid(), "for": rec.get("pid"), "time": time.time()})
+    except OSError:
+        pass
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        if other(folder) is None:
+            break
+        time.sleep(0.1)
+    if other(folder) is not None:
+        try:
+            import psutil
+            p = psutil.Process(int(rec["pid"]))
+            p.terminate()
+            p.wait(5)
+        except Exception:  # noqa: BLE001 - another account's, or gone meanwhile: decided below
+            pass
+    try:
+        (Path(folder) / CLOSE).unlink()
+    except OSError:
+        pass
+    return other(folder) is None
 
 
 # ==================================================================== Tk
@@ -499,8 +598,13 @@ class Window:
         tk.Label(row, text=PEAKS_AFTER, fg="#555").pack(side="left")
         self.peaks_label = tk.Label(pk, anchor="w", justify="left", font=("Consolas", 9))
         self.peaks_label.pack(fill="x")
-        tk.Label(root, text=f"{tool} view · labt {__version__} · read only: the data the instrument's requests wrote",
-                 fg="#999", anchor="e").pack(fill="x", padx=14, pady=(0, 6))
+        self.running = versions_running(tool, collect)
+        self.footer_text = (f"{tool} view · " + " · ".join(f"{k} {v}" for k, v in self.running.items() if k != "labt")
+                            + (" · " if len(self.running) > 1 else "") + f"labt {__version__} · read only: the data "
+                            "the instrument's requests wrote")
+        self.footer = tk.Label(root, text=self.footer_text, fg="#999", anchor="e")
+        self.footer.pack(fill="x", padx=14, pady=(0, 6))
+        self.versions_at = 0.0
         c = self.canvas
         c.bind("<Configure>", lambda e: self.redraw())
         c.bind("<Motion>", self._motion)
@@ -664,6 +768,13 @@ class Window:
         if not self.busy:
             self.busy = True
             threading.Thread(target=self._work, name=f"{self.tool}-view-collect", daemon=True).start()
+        if _close_asked(self.folder):                # a `<tool> view` of another installation replaces this one
+            self.close()
+            return
+        if time.monotonic() - self.versions_at >= VERSION_EVERY_S:
+            self.versions_at = time.monotonic()
+            note = stale_note(self.running, versions_installed(self.tool, self.collect))
+            self.footer.configure(text=note or self.footer_text, fg="#b00020" if note else "#999")
         if _raise_asked(self.folder):
             self.root.deiconify()
             self.root.lift()
@@ -730,24 +841,35 @@ def check(tool: str, collect=None) -> int:
 
 def main(tool: str, collect, folder, title: str = "", every_s: float = EVERY_S, lifecycle=None,
          close_after: float | None = None) -> int:
-    """`<tool> view`: the window, one per account and folder (a second brings the first to the front), ended with the
-    installer's request (lifecycle). folder: the translator's home for this account (config.home())."""
-    if other(folder):
+    """`<tool> view`: the window, one per account and folder: a second brings the first to the front, or, when the
+    first runs another installation (an update since it opened), closes it and opens. Ended with the setup's request
+    (lifecycle; labt's own for the tool when none is given). folder: the translator's home for this account
+    (config.home())."""
+    running = versions_running(tool, collect)
+    rec = other(folder)
+    if rec and not same_installation(rec, running):
+        if not replace(folder, rec):
+            say(f"{tool} view", f"{tool} view is open here from another installation (pid {rec.get('pid')}) and "
+                                "could not be closed: close it, then open this one again.")
+            return 1
+    elif rec:
         try:
             store.write_json(Path(folder) / RAISE, {"pid": os.getpid(), "time": time.time()})
         except OSError:
             pass
         say(f"{tool} view", f"{tool} view is already open here: its window was brought to the front.")
         return 1
-    if lifecycle is not None:
-        lifecycle.watch_exit()
+    if lifecycle is None:                            # the setup's request to end, whatever the translator passed
+        from .lifecycle import Lifecycle
+        lifecycle = Lifecycle(tool)
+    lifecycle.watch_exit()
     tcl_env()
     try:
         import tkinter  # noqa: F401
     except ImportError as exc:
         say(f"{tool} view", TK_MISSING.format(tool=tool) + f" ({exc})")
         return 1
-    _claim(folder)
+    _claim(folder, running)
     try:
         return Window(tool, collect, folder, title=title, every_s=every_s).run(close_after=close_after)
     except Exception as exc:  # noqa: BLE001
