@@ -96,7 +96,7 @@ def test_one_window_per_account(tmp_path):
 def test_tcl_env_points_tcl_at_the_setup_s_libraries(tmp_path, monkeypatch):
     for d, m in (("tcl9.0", "init.tcl"), ("tk9.0", "tk.tcl"), ("tcl8.6", "init.tcl")):
         (tmp_path / "tcl" / d).mkdir(parents=True)
-        (tmp_path / "tcl" / d / m).write_text("")
+        (tmp_path / "tcl" / d / m).write_text("", encoding="utf-8")
     monkeypatch.setattr(V.sys, "prefix", str(tmp_path))
     env = {}
     monkeypatch.setattr(V.os, "environ", env)                          # this test's own: nothing leaks to the next

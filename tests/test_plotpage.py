@@ -16,7 +16,7 @@ META = {"instrument": "the Duetta", "file": "sample_1.csv", "time": "2026-12-17 
 def test_the_page_holds_the_data_whole(tmp_path):
     p = P.write(tmp_path / "r" / "sample_1.html", "sample 1", "A", "nm", SERIES, META, tool="duettat")
     assert P.problems(p) == []
-    d = P.data_of(p.read_text())
+    d = P.data_of(p.read_text(encoding="utf-8"))
     assert d["series"][0]["y"] == A and d["series"][1]["name"] == "blank"                  # every digit, every point
     assert d["meta"] == META and d["unit"] == "A" and d["x_label"] == "nm" and "duettat" in d["made_by"]
     assert len(P.PAGE) < 16_000                                                             # the code, without data
@@ -26,9 +26,9 @@ def test_gaps_and_odd_text_are_safe(tmp_path):
     p = P.write(tmp_path / "x.html", "a </script><script>alert(1)</script> & <b>", "µA", "nm",
                 [{"name": "</script>", "x": [1, 2, 3, 4], "y": [1.0, float("nan"), None, math.inf]}])
     assert P.problems(p) == []
-    d = P.data_of(p.read_text())
+    d = P.data_of(p.read_text(encoding="utf-8"))
     assert d["series"][0]["y"] == [1.0, None, None, None] and d["title"].startswith("a </script>")
-    assert "<script>alert(1)" not in p.read_text()
+    assert "<script>alert(1)" not in p.read_text(encoding="utf-8")
 
 
 def test_a_changed_number_or_the_network_is_found(tmp_path):
@@ -52,7 +52,7 @@ def test_the_page_works_in_a_browser_with_no_network(tmp_path):     # pragma: no
     from playwright.sync_api import sync_playwright
     page = P.write(tmp_path / "p.html", "sample 1", "A", "nm", SERIES, META, tool="duettat")
     bad = tmp_path / "bad.html"
-    bad.write_text(page.read_text().replace("0.1,", "0.2,", 1))
+    bad.write_text(page.read_text(encoding="utf-8").replace("0.1,", "0.2,", 1), encoding="utf-8")
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=shutil.which(_chrome()), args=["--no-sandbox"])
         try:
@@ -120,18 +120,19 @@ def test_a_request_s_file_for_the_chat(tmp_path):
     f = store.create({"s": {"kind": "wait"}}, ["s"], by="test")
     page = P.write(f / "s" / "spectrum.html", "s", "A", "nm", SERIES)
     r = R.read_output(f, "s/spectrum.html")
-    assert r["ok"] and r["path"] == "s/spectrum.html" and r["kind"] == "html" and r["text"] == page.read_text()
+    assert r["ok"] and r["path"] == "s/spectrum.html" and r["kind"] == "html"
+    assert r["text"] == page.read_text(encoding="utf-8")            # UTF-8 on Windows too (its default is cp1252)
     assert r["request"] == f.name[len(R.PREFIX):] and r["bytes"] == page.stat().st_size
     assert R.read_output(f, str(page))["ok"]                                            # absolute, inside
     assert R.read_output(f, "request.json")["kind"] == "json"
-    (tmp_path / "secret.json").write_text("{}")
+    (tmp_path / "secret.json").write_text("{}", encoding="utf-8")
     assert "not in request" in R.read_output(f, "../../secret.json")["errors"][0]
     assert "not in request" in R.read_output(f, str(tmp_path / "secret.json"))["errors"][0]
-    (f / "s" / "run.py").write_text("x")
+    (f / "s" / "run.py").write_text("x", encoding="utf-8")
     assert "only .html, .csv, .json" in R.read_output(f, "s/run.py")["errors"][0]
     assert "no file" in R.read_output(f, "s/none.csv")["errors"][0]
     assert "is not a file" in R.read_output(f, "s")["errors"][0]
-    (f / "s" / "big.csv").write_text("1\n" * 300_000)
+    (f / "s" / "big.csv").write_text("1\n" * 300_000, encoding="utf-8")
     assert "over the" in R.read_output(f, "s/big.csv")["errors"][0]
     (f / "s" / "bin.csv").write_bytes(b"\xff\xfe\x00")
     assert "not UTF-8" in R.read_output(f, "s/bin.csv")["errors"][0]
