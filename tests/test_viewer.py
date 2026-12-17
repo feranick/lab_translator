@@ -54,8 +54,8 @@ def test_what_the_canvas_shows():
     assert V.layout({}, 600, 400) == [("text", 300, 200, V.NO_DATA, "center", V.GREY)]
     ops = V.layout(LIVE, 600, 400)
     texts = [o[3] for o in ops if o[0] == "text"]
-    assert texts[:5] == ["400", "430", "460", "489", "519"]                      # 5 ticks on x
-    assert [t for t in texts[5:8]] == ["0.100", "0.160", "0.219"]                # 3 on y
+    assert [o[3] for o in ops if o[0] == "text" and o[4] == "n"] == ["400", "430", "460", "489", "519"]   # 5 on x
+    assert [o[3] for o in ops if o[0] == "text" and o[4] == "e"] == ["0.100", "0.160", "0.219"]           # 3 on y
     assert "A" in texts and "nm" in texts                                         # the unit, the x label
     lines = [o for o in ops if o[0] == "line"]
     assert len(lines) == 1 and len(lines[0][1]) == 240 and lines[0][2] == V.COLOURS[0]
@@ -65,7 +65,7 @@ def test_what_the_canvas_shows():
     names = [o for o in two if o[0] == "text" and o[3] in ("reference", "absorbance detector")]
     assert [n[5] for n in names] == list(V.COLOURS[:2])                           # each name in its colour
     assert not any(o[0] == "text" and o[3] == "A" for o in V.layout(dict(LIVE, unit=""), 600, 400))
-    assert V.layout(dict(LIVE, series=[{"name": "A", "x": [400], "y": [0.3]}]), 600, 400)[-1][0] == "dot"
+    assert [o[0] for o in V.layout(dict(LIVE, series=[{"name": "A", "x": [400], "y": [0.3]}]), 600, 400)].count("dot") == 1
     flat = V.layout({"series": [{"x": [1, 2, 3], "y": [5, 5, 5]}]}, 600, 400)     # one value: room around it
     assert all(math.isfinite(v) for o in flat if o[0] == "line" for v in o[1])
 
@@ -158,3 +158,134 @@ def test_the_window_draws_live_and_keeps_the_last_drawing_on_an_error(tmp_path):
 def test_main_opens_and_closes(tmp_path):                         # pragma: no cover - needs a display
     assert V.main("fakt", lambda: TWO, tmp_path, close_after=1.0) == 0
     assert not (tmp_path / V.RECORD).exists()
+
+
+# ---- the tools, as the plot page's (duettat 2026-12-17: "some commands for zoom, checking on peak position and heights")
+X = [400 + 0.5 * i for i in range(801)]
+PEAKY = {"title": "sample 1", "unit": "A", "x_label": "nm", "points": 801, "live": False,
+         "series": [{"name": "A", "x": X, "y": [0.1 + 0.8 * math.exp(-((v - 520) / 20) ** 2)
+                                                + 0.3 * math.exp(-((v - 610) / 12) ** 2) for v in X]},
+                    {"name": "blank", "x": X, "y": [0.05 + 1e-4 * (v - 400) for v in X]}]}
+
+
+def test_the_same_words_as_the_plot_page():
+    from lab_translator import plotpage
+    for words in (V.HINT, V.RESET, V.CLEAR, V.PEAKS_ABOVE, V.PEAKS_AFTER, V.NO_MARKS, V.ONE_MARK, V.NO_PEAKS):
+        assert words in plotpage.PAGE, words
+    assert V.sig(0.841731) == "0.841731" and V.sig(520.0) == "520" and V.sig(1.5e-4) == "1.5000e-4"
+    assert V.sig(123456.0) == "1.2346e+5" and V.sig(0) == "0"                    # as JavaScript writes them
+    assert V.x_text(520, "nm") == "520 nm" and V.x_text(1.5, "time (s)") == "time (s) 1.5"
+
+
+def test_the_readout_gives_each_series_nearest_point():
+    ser = V.shown(V.series_of(PEAKY))
+    lines = V.readout(ser, 520.2, "nm", "A")
+    assert [t for t, *_ in lines] == ["A: 520 nm  ·  0.9 A", "blank: 520 nm  ·  0.062 A"]
+    assert [c for _, c, *_ in lines] == list(V.COLOURS[:2])
+    assert V.readout(V.shown(V.series_of(PEAKY), {"blank"}), 399, "nm", "A")[0][0] == "400 nm  ·  0.1 A"   # one: no name
+    assert V.nearest({"x": [3, 1, 2], "y": [0, 0, 0]}, 1.2) == 1                          # unsorted x too
+
+
+def test_marks_and_their_differences():
+    ser = V.shown(V.series_of(PEAKY))
+    v = V.full_view(ser)
+    px, py, _, _ = V.to_px(v, 600, 400)
+    a = V.mark_at(ser, v, 600, 400, px(520), py(0.9))
+    b = V.mark_at(ser, v, 600, 400, px(610), py(0.4))
+    assert (a["series"], a["x"], round(a["y"], 6)) == ("A", 520, 0.9) and b["x"] == 610
+    assert V.marks_text([], "nm", "A", True) == ([], V.NO_MARKS)
+    assert V.marks_text([a], "nm", "A", True)[1] == V.ONE_MARK
+    rows, d = V.marks_text([a, b], "nm", "A", True)
+    assert rows == ["#1  A  520  0.9", "#2  A  610  0.4"]
+    assert d == "#1 → #2:  Δx 90 nm  ·  Δy -0.5 A  ·  y2/y1 0.444444"
+    ops = V.layout(PEAKY, 600, 400, marks=[a, b])
+    assert [o[0] for o in ops].count("ring") == 2 and any(o[0] == "text" and o[3] == "#2 610, 0.4" for o in ops)
+
+
+def test_peaks_above_a_threshold_in_the_shown_range():
+    ser = V.shown(V.series_of(PEAKY))
+    full = V.full_view(ser)
+    assert [(k["x"], round(k["y"], 6)) for k in V.peaks(ser, "0.3", full)] == [(520, 0.9), (610, 0.4)]
+    assert [k["x"] for k in V.peaks(ser, 0.3, (560, 700, 0, 1))] == [610]                # only the shown range
+    assert V.peaks(ser, "", full) == [] and V.peaks(ser, "x", full) == []
+    assert V.peaks_text([], "2", False) == [V.NO_PEAKS] and V.peaks_text([], "", False) == []
+    assert V.peaks_text(V.peaks(ser, 0.3, full), "0.3", True)[0] == "A  520  0.9"
+    assert [o[0] for o in V.layout(PEAKY, 600, 400, found=V.peaks(ser, 0.3, full))].count("tri") == 2
+
+
+def test_zoom_by_a_box_and_by_the_wheel_on_an_axis():
+    v = (400, 800, 0, 1)
+    w, h = 600, 400
+    px, py, _, _ = V.to_px(v, w, h)
+    z = V.zoom_box(v, w, h, (px(500), py(0.8)), (px(600), py(0.2)))
+    assert [round(a, 6) for a in z] == [500, 600, 0.2, 0.8]
+    assert V.zoom_box(v, w, h, (100, 100), (104, 300)) is None                         # a click, not a box
+    x_only = V.zoom_wheel(v, w, h, px(600), h - 10, closer=True)                      # under the plot: x
+    assert x_only[2:] == (0, 1) and x_only[1] - x_only[0] == pytest.approx(320)
+    y_only = V.zoom_wheel(v, w, h, 10, py(0.5), closer=True)                          # left of it: y
+    assert y_only[:2] == (400, 800) and y_only[3] - y_only[2] == pytest.approx(0.8)
+    both = V.zoom_wheel(v, w, h, px(600), py(0.5), closer=False)
+    assert both[1] - both[0] == pytest.approx(500) and both[3] - both[2] == pytest.approx(1.25)
+
+
+def test_a_zoom_stays_while_a_scan_is_live_and_hidden_series_go():
+    """New points arrive within the zoom or outside it; the zoom is the person's until Reset."""
+    z = (500, 560, 0, 1)
+    grown = dict(PEAKY, live=True)
+    ops = V.layout(grown, 600, 400, view=z)
+    assert [o[3] for o in ops if o[0] == "text" and o[4] == "n"][0] == "500.0"          # the axes are the zoom's
+    line = [o for o in ops if o[0] == "line"][0][1]
+    assert len(line) // 2 == 121 + 2                                                   # the points in it, one beyond each side
+    only_a = V.layout(PEAKY, 600, 400, hidden={"blank"})
+    assert len([o for o in only_a if o[0] == "line"]) == 1
+    assert not any(o[0] == "text" and o[3] == "blank" for o in only_a)                 # no legend for one series
+
+
+@needs_display
+def test_the_window_s_tools_with_the_mouse(tmp_path):                 # pragma: no cover - needs a display
+    w = V.Window("fakt", lambda: PEAKY, tmp_path, every_s=0.1)
+    try:
+        w.root.geometry("800x700+0+0")
+        w.data = PEAKY
+        w.root.update()
+        c = w.canvas
+        cw, ch = w.size()
+        px, py, _, _ = V.to_px(w.view(), cw, ch)
+
+        def click(x, y):
+            c.event_generate("<ButtonPress-1>", x=int(x), y=int(y))
+            c.event_generate("<ButtonRelease-1>", x=int(x), y=int(y))
+            w.root.update()
+        c.event_generate("<Motion>", x=int(px(520)), y=int(py(0.5)))
+        w.root.update()
+        hover = [c.itemcget(i, "text") for i in c.find_withtag("hover") if c.type(i) == "text"]
+        assert hover == ["A: 520 nm  ·  0.9 A", "blank: 520 nm  ·  0.062 A"]
+        click(px(520), py(0.9))
+        time.sleep(V.DOUBLE_S + 0.05)
+        click(px(610), py(0.4))
+        assert [m["x"] for m in w.marks] == [520, 610] and w.delta.cget("text").startswith("#1 → #2:  Δx 90 nm")
+        w.threshold.set("0.3")
+        w.root.update()
+        assert w.peaks_label.cget("text").splitlines() == ["A  520  0.9", "A  610  0.4"]
+        c.event_generate("<ButtonPress-1>", x=int(px(500)), y=int(py(0.8)))
+        c.event_generate("<B1-Motion>", x=int(px(560)), y=int(py(0.2)))
+        c.event_generate("<ButtonRelease-1>", x=int(px(560)), y=int(py(0.2)))
+        w.root.update()
+        assert 499 < w.zoom[0] < w.zoom[1] < 561 and w.peaks_label.cget("text").splitlines() == ["A  520  0.9"]
+        w.data = dict(PEAKY, live=True)                                   # the next answer: the zoom stays
+        w.redraw()
+        assert w.zoom is not None
+        before = list(w.marks)
+        time.sleep(V.DOUBLE_S + 0.05)
+        click(px(700), py(0.5))
+        click(px(700), py(0.5))                                            # a double click: reset, no new mark
+        assert w.zoom is None and w.marks == before
+        w.toggle("blank")
+        assert [s["name"] for s in w.series()] == ["A"] and len(w.legend.winfo_children()) == 2
+        w.clear()
+        assert w.marks == [] and w.delta.cget("text") == V.NO_MARKS
+        c.event_generate("<Button-4>", x=int(px(600)), y=ch - 10)        # the wheel on the x axis
+        w.root.update()
+        assert w.zoom is not None and w.zoom[2:] == V.full_view(w.series())[2:]
+    finally:
+        w.close()
