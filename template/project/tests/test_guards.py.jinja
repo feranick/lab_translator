@@ -86,8 +86,8 @@ def test_the_instrument_s_reporting_rules_follow_the_template_s():
     from {{ package }} import mcp_server
     assert "@@" not in mcp_server.INSTRUCTIONS
     t = mcp_server.instructions("- Name each part as the software does.\n- Units: nm, µA.\n")
-    assert t.index("as if complete.") < t.index("- Name each part") < t.index("- Units: nm, µA.") < t.index("The go-ahead")
-    assert "as if complete.\n\nThe go-ahead" in mcp_server.instructions("") and "\n\n\n" not in t
+    assert t.index("as if complete.") < t.index("- Name each part") < t.index("- Units: nm, µA.") < t.index("Plot pages")
+    assert "as if complete.\n\nPlot pages" in mcp_server.instructions("") and "\n\n\n" not in t
 
 
 def test_the_reporting_note_travels_with_the_values(monkeypatch):

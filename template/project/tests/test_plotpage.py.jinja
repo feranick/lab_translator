@@ -1,0 +1,81 @@
+"""Plot pages (labt's plotpage, 2026.12.17.3): a kind's "plot" becomes an interactive page in the study's folder, named
+in its result (plot_file); get_file gives the chat that request's own files only. The page itself is labt's, tested
+there (in a browser, offline)."""
+import pytest
+
+from lab_translator import plotpage
+from lab_translator import requests as R
+
+import this_instrument as I
+from {{ package }} import api, config, runner
+from conftest import needs, until
+
+SERIES = [{"name": "signal", "x": [1.0, 2.0, 3.0, 4.0], "y": [0.5, 2.5, 1.25, float("nan")]}]
+
+
+def _finished(r) -> dict:
+    until(lambda: api.study_status(r["request"])["state"] in R.FINISHED, timeout=30)
+    return api.study_status(r["request"])
+
+
+def _plot_files(res, at=""):
+    """Every plot_file a result names (nested too), as (where, path)."""
+    if isinstance(res, dict):
+        for k, v in res.items():
+            if k == "plot_file" or k.endswith("_plot_file"):
+                yield f"{at}{k}", v
+            else:
+                yield from _plot_files(v, f"{at}{k}.")
+    elif isinstance(res, list):
+        for i, v in enumerate(res):
+            yield from _plot_files(v, f"{at}{i}.")
+
+
+def test_a_kind_s_plot_becomes_its_page_named_in_the_result(monkeypatch):
+    plot = {"title": "a test curve", "unit": "V", "x_label": "s", "series": SERIES, "meta": {"set": "x"}}
+    monkeypatch.setitem(runner.KIND_RUNNERS, "wait", lambda inst, study, stopped: {"value": 1, "plot": plot})
+    st = _finished(api.run_studies({"w": I.QUICK}, wait_s=0, inline=True))
+    res = st["results"]["w"]
+    assert res["complete"] and res["value"] == 1 and res["plot_file"] == "w/plot.html" and "plot" not in res
+    f = api.STORE.find(st["request"])
+    assert plotpage.problems(f / res["plot_file"]) == []
+    d = plotpage.data_of((f / res["plot_file"]).read_text(encoding="utf-8"))
+    assert d["series"][0]["y"] == [0.5, 2.5, 1.25, None] and d["meta"]["set"] == "x" and d["meta"]["study"] == "w"
+    got = api.get_file(st["request"], res["plot_file"])
+    assert got["ok"] and got["kind"] == "html" and got["text"] == (f / res["plot_file"]).read_text(encoding="utf-8")
+
+
+def test_get_file_gives_the_request_s_own_files_only(monkeypatch):
+    st = _finished(api.run_studies({"w": I.QUICK}, wait_s=0, inline=True))
+    rid = st["request"]
+    assert api.get_file(rid, "w/result.json")["ok"] and api.get_file(rid, "request.json")["kind"] == "json"
+    assert not api.get_file(rid, "../../outside.json")["ok"]
+    assert not api.get_file(rid, "runner.log")["ok"]                          # not a kind the chat is given
+    assert "not found" in api.get_file("20000101_000000_000_0000", "request.json")["errors"][0]
+    outside = config.out_dir().parent / "elsewhere" / "run_x"
+    outside.mkdir(parents=True)
+    (outside / "request.json").write_text("{}")
+    assert "not found" in api.get_file(str(outside), "request.json")["errors"][0]   # a folder not among this one's
+    monkeypatch.setattr(config, "facility_active", lambda: True)
+    monkeypatch.setattr(api, "current_user", lambda: "someone-else")
+    assert "another account's" in api.get_file(rid, "request.json")["errors"][0]
+
+
+def test_the_instrument_s_plot_pages_are_where_its_results_say():
+    """this_instrument.PLOT: a study of {{ title }}'s own whose result names its plot page(s)."""
+    needs("PLOT")
+    st = _finished(api.run_studies({"p": I.PLOT}, wait_s=0, inline=True))
+    files = [x for r in st["results"].values() for x in _plot_files(r)]
+    assert files, f"no plot_file in {st['results']}"
+    f = api.STORE.find(st["request"])
+    for where, path in files:
+        assert isinstance(path, str) and path, f"{where}: {path!r} is not a file's path"
+        assert (f / path).is_file(), f"{where}: {path} is not in request {st['request']}'s folder"
+        assert plotpage.problems(f / path) == [], where
+        assert api.get_file(st["request"], path)["ok"], where
+
+
+def test_the_chat_is_told_to_show_plot_pages_as_they_are():
+    from {{ package }} import mcp_server
+    assert "get_file" in mcp_server.USER_TOOLS
+    assert "plot_file" in mcp_server.INSTRUCTIONS and "never change the page" in mcp_server.INSTRUCTIONS

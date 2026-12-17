@@ -126,6 +126,42 @@ def write_result(f, study: str, res: dict) -> None:
     store.write_json(Path(f) / study / "result.json", res)
 
 
+# ---- a result's file, for the chat (get_file: a plot page, a CSV, a JSON; labt 2026.12.17.3)
+OUTPUT_KINDS = (".html", ".csv", ".json")
+OUTPUT_MAX_BYTES = 512 * 1024        # what a chat can carry: a plot page of a few thousand points
+
+
+def read_output(f, path, max_bytes: int = OUTPUT_MAX_BYTES, kinds=OUTPUT_KINDS) -> dict:
+    """A file of request folder f, as text: {ok, path (relative to f), kind, bytes, text}, or {ok: False, errors}.
+    Only a file under f (a path that leaves it, through ".." or a link, is refused), of one of kinds, at most
+    max_bytes, in UTF-8. path: as a result names it (relative to f, or absolute inside f)."""
+    f = Path(f)
+    try:
+        base = f.resolve(strict=True)
+        p = Path(str(path or ""))
+        p = (p if p.is_absolute() else f / p).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return {"ok": False, "errors": [f"no file {str(path)!r} in request {f.name}"]}
+    try:
+        rel = p.relative_to(base)
+    except ValueError:
+        return {"ok": False, "errors": [f"{str(path)!r} is not in request {f.name}'s folder: only its own files"]}
+    if not p.is_file():
+        return {"ok": False, "errors": [f"{rel.as_posix()!r} is not a file in request {f.name}"]}
+    if p.suffix.lower() not in kinds:
+        return {"ok": False, "errors": [f"{rel.as_posix()}: only {', '.join(kinds)} files are given to the chat"]}
+    size = p.stat().st_size
+    if size > max_bytes:
+        return {"ok": False, "errors": [f"{rel.as_posix()} is {size} bytes, over the {max_bytes} a chat is given: "
+                                        "open it on the instrument PC"]}
+    try:
+        text = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return {"ok": False, "errors": [f"{rel.as_posix()} is not UTF-8 text"]}
+    return {"ok": True, "request": f.name[len(PREFIX):] if f.name.startswith(PREFIX) else f.name,
+            "path": rel.as_posix(), "kind": p.suffix.lower()[1:], "bytes": size, "text": text}
+
+
 # ---- STOP
 def cancel(f, by: str) -> dict:
     """STOP for this request: its own file, no question in front of it. The runner stops between steps and stops

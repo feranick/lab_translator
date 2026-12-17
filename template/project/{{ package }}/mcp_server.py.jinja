@@ -1,6 +1,6 @@
 """mcp_server.py: the MCP server: lets LLM-based tools run {{ title }}'s studies.
 
-Tools: study_format, validate_studies, instrument, run_studies, study_status, confirm, cancel, jobs.
+Tools: study_format, validate_studies, instrument, run_studies, study_status, confirm, cancel, jobs, get_file.
 
 Run:  {{ tool }}-mcp            (stdio: what a chat app starts, also over SSH)
       {{ tool }}-mcp --http 8780 [--host 127.0.0.1]
@@ -46,6 +46,12 @@ Reporting: what the tools returned, and nothing presented as more than that (ins
   nor compute a result from them as if complete.
 @@REPORTING_RULES@@
 
+Plot pages: a result's plot_file is an interactive page {{ tool }} wrote of that result, its data whole (a readout of
+the nearest point, zoom, marks with their differences, peaks above a threshold, the CSV). When a result has one, offer
+it; to show it, get_file(request, plot_file) and give the person the page exactly as returned (in the Claude app: an
+artifact of that HTML). Do not draw a plot of these data of your own in its place, and never change the page: not a
+number, a label or its script. The page checks its own data and says when they differ from what {{ tool }} wrote.
+
 The go-ahead: some kinds need a person to allow them first. When study_status shows awaiting_confirmation, show its
 question word for word and say where it can be answered (answer_in). Call confirm only with the person's own
 answer, never your own, and only if answer_in lists the chat. STOP: cancel, at once, whenever the person asks;
@@ -67,7 +73,7 @@ def instructions(rules: str = "") -> str:
 INSTRUCTIONS = instructions(getattr(studies, "REPORTING_RULES", ""))
 server = _Server("{{ tool }}", instructions=INSTRUCTIONS)
 USER_TOOLS = ("study_format", "validate_studies", "instrument", "run_studies", "study_status", "confirm", "cancel",
-              "jobs")       # what a facility user's session serves (labt.sessions.MCPTools)
+              "jobs", "get_file")       # what a facility user's session serves (labt.sessions.MCPTools)
 
 
 def _errors_said(fn):
@@ -160,6 +166,14 @@ def cancel(request: str) -> dict:
 def jobs() -> dict:
     """Recent requests (state, who, studies) and who holds the instrument."""
     return api.jobs()
+
+
+@tool
+def get_file(request: str, path: str) -> dict:
+    """A file of a request's results, whole, as text: {text, path, kind, bytes}. A plot page (.html: the plot_file a
+    result names), a .csv or a .json, at most 512 KB, only from that request's folder (path as the result gives it).
+    Show a plot page to the person exactly as returned; never redraw it or change it."""
+    return api.get_file(request, path)
 
 
 def main(argv=None) -> None:

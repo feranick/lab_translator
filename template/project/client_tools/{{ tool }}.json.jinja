@@ -168,5 +168,27 @@
    "title": "jobsArguments",
    "type": "object"
   }
+ },
+ {
+  "name": "get_file",
+  "description": "A file of a request's results, whole, as text: {text, path, kind, bytes}. A plot page (.html: the plot_file a\nresult names), a .csv or a .json, at most 512 KB, only from that request's folder (path as the result gives it).\nShow a plot page to the person exactly as returned; never redraw it or change it.",
+  "inputSchema": {
+   "properties": {
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "path": {
+     "title": "Path",
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "path"
+   ],
+   "title": "get_fileArguments",
+   "type": "object"
+  }
  }
 ]

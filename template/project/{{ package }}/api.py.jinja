@@ -194,6 +194,22 @@ def cancel(request: str, by: str = "chat") -> dict:
     return {"ok": True, "stop": R.cancel(f, by)}
 
 
+def get_file(request: str, path: str) -> dict:
+    """A file of a request's results, whole, as text: a plot page (.html, the plot_file a result names), a .csv or a
+    .json, at most labt's OUTPUT_MAX_BYTES; only from that request's own folder, and on a facility PC only this
+    account's own request (labt 2026.12.17.3)."""
+    f = STORE.find(request)
+    try:
+        ours = f is not None and f.resolve().parent == STORE.out_dir().resolve()
+    except OSError:
+        ours = False
+    if not ours:
+        return {"ok": False, "errors": [f"request {request!r} not found (jobs lists them)"]}
+    if config.facility_active() and str(R.request(f).get("user") or "").lower() != str(current_user() or "").lower():
+        return {"ok": False, "errors": [f"request {request} is another account's: only your own requests' files"]}
+    return R.read_output(f, path)
+
+
 def jobs(n: int = 10) -> dict:
     rows = []
     for f in STORE.recent(n):

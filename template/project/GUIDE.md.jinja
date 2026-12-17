@@ -111,6 +111,16 @@ window stays.
 runner keeps while a study runs (duettat: its record of the data channel); it runs in the view window's own process.
 `{{ tool }} view --check` says whether Tk opens and `collect()` follows the contract.
 
+**A plot page per result** (labt 2026.12.17.3, duettat's request; Nicola: "an interactive one (html file) where the user
+can measure peak position, heights"): a kind's result may carry `"plot": {"title", "unit", "x_label", "series":
+[{"name", "x", "y"}], "meta"?}` (the view window's series: give both the same data), and the runner writes
+`<study>/plot.html` (labt's `plotpage`: a hover readout, zoom, marks with Δx, Δy and y2/y1, peaks above a threshold,
+the series toggled, the CSV, the meta; nothing from the network; the data whole, with a checksum the page checks) and
+names it in the result as `plot_file`. The chat fetches it with `get_file(request, plot_file)` (that request's own
+files only: .html, .csv, .json, at most 512 KB) and shows it as it is; the MCP instructions say so. A page must be in
+the request's folder to be served. `this_instrument.PLOT`: a study of the instrument's whose result names its page(s);
+`test_plotpage.py` then checks they are where the result says and parse.
+
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
 
