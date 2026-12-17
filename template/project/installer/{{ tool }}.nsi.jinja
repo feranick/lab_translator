@@ -264,6 +264,8 @@ Section "Start menu for every account" SecMenu
   Delete "$SMPROGRAMS\{{ tool }}\{{ tool }} bridge.lnk"           ; labt 2026.12.10.22's: the bridge is in the session now
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} session.lnk" "$INSTDIR\python\pythonw.exe" "-m {{ package }}.cli session" \
     "$INSTDIR\python\pythonw.exe" 0
+  CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} view.lnk" "$INSTDIR\python\pythonw.exe" "-m {{ package }}.cli view" \
+    "$INSTDIR\python\pythonw.exe" 0
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} PowerShell.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" \
     '-NoExit -NoLogo -ExecutionPolicy Bypass -File "$INSTDIR\bin\{{ tool }}-shell.ps1"' "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" 0
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} guides.lnk" "$INSTDIR\docs"
@@ -344,7 +346,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The {{ tool }} commands, the session window with the bridge to {{ software }}, the facility's pairing and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "{{ tool }} and {{ tool }}-mcp for every account, also over SSH (the Claude app's entry is then simply {{ tool }}-mcp)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} session, {{ tool }} view (the data, live), {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "{{ tool }} session on the common desktop: every account that logs on to this PC sees it."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The session window (and its bridge) opens minimized at every log-in, in the desktop where {{ software }} runs. Off: open it from the Start menu, or with {{ tool }} bridge start over SSH."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFirewall} "A facility PC ({{ tool }} admin init): the firewall lets users' chats reach {{ tool }} session on TCP {{ port }} (domain and private networks). Off: no one else can pair."

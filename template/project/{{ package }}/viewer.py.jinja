@@ -1,0 +1,25 @@
+"""viewer.py: what `{{ tool }} view` draws, {{ title }}'s data, live (labt's view window: lab_translator.viewer).
+
+The window is labt's, beside the session window (Start > {{ tool }} > {{ tool }} view): each second it calls collect()
+and draws what it returns. This file is the project's own from the start: `copier update` never overwrites it.
+
+collect() -> {"title": str, "unit": str (y), "x_label": str (default "nm"),
+              "series": [{"name": str, "x": [float], "y": [float]}, ...],
+              "points": int, "expected": int | None, "live": bool, "time": "HH:MM:SS", "note": str?, "file": str?}
+
+"live" with "expected": the window says "n of N points (measuring)". **Read only, from files**: what a request wrote
+(its results in the request's folder), a record the bridge keeps while a study runs; never the instrument or
+{{ software }} (as the session window's Panel.rows). It runs in the view window's own process, in a thread there.
+duettat's is an example (duetta_translator/viewer.py: live from its record of the instrument's data channel, else the
+newest spectrum CSV).
+"""
+from __future__ import annotations
+
+NO_DATA = {"title": "no data yet", "series": [], "points": 0, "expected": None, "live": False}
+
+
+def collect() -> dict:
+    """What the view window draws now. TEMPLATE: {{ title }}'s data: the running study's points as they arrive (from
+    a file the bridge or the runner writes as it reads them), else the newest result; {"series": []} when there is
+    none (the window says "no data yet")."""
+    return dict(NO_DATA)

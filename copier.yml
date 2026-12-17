@@ -15,6 +15,7 @@ _skip_if_exists:              # the project's own from the start: an update neve
   - CHANGELOG.md              # its first row named the labt version: every update conflicted with the project's rows
   - planning.md               # (duettat 2026-12-16)
   - README.md
+  - "{{ package }}/viewer.py"  # its collect(): the instrument's data for labt's view window (duettat 2026-12-17)
 
 tool:
   type: str
@@ -65,7 +66,7 @@ author:
 labt_version:
   type: str
   help: "The labt tag it pins (pyproject, the release workflow's client.yml@)"
-  default: "2026.12.17.1"
+  default: "2026.12.17.2"
 
 version:
   type: str

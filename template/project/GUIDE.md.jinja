@@ -102,6 +102,15 @@ and slowed the whole desktop. **Buttons of the instrument's own** (labt 2026.12.
 at the PC to stop it. When the probes work over SSH too, remove `bridge.py` (it says what goes with it); the session
 window stays.
 
+**The view window beside it** (labt 2026.12.17.2, duettat's request; ls6t's status window drew its latest spectrum):
+`{{ tool }} view` (Start > {{ tool }} > {{ tool }} view) draws the instrument's data live, from
+`{{ package }}/viewer.py`'s `collect()`, the project's own (`copier update` never overwrites it): `{"title", "unit",
+"x_label", "series": [{"name", "x", "y"}], "points", "expected", "live", "time", "note"?, "file"?}`; with `live` and
+`expected` the window says "n of N points (measuring)". The window, its axes and lines are labt's
+(`lab_translator.viewer`). `collect()` reads files only, as the panel: what a request wrote, a record the bridge or the
+runner keeps while a study runs (duettat: its record of the data channel); it runs in the view window's own process.
+`{{ tool }} view --check` says whether Tk opens and `collect()` follows the contract.
+
 The instrument's own files and logs are a second source: they record what was really done (dsxt reads each `.dsx`
 file's recorded conditions). They can also be wrong; see the pitfalls.
 

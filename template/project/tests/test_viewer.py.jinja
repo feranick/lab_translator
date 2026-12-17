@@ -1,0 +1,37 @@
+"""The view window's data (viewer.collect, the project's own) and `{{ tool }} view` (labt's window: lab_translator.viewer,
+tested there)."""
+import os
+
+import pytest
+
+from lab_translator import viewer as V
+
+from {{ package }} import cli, viewer
+
+
+def test_collect_follows_the_view_window_s_contract():
+    d = viewer.collect()
+    assert V.problems(d) == [], V.problems(d)
+    assert V.heading(d)                                           # a heading, data or not ("no data yet")
+
+
+def test_collect_never_calls_the_instrument(monkeypatch):
+    """collect() reads files only (the data a request wrote, a record the bridge keeps): the view window must not
+    reach {{ software }} beside the bridge (as the session window's Panel.view)."""
+    from {{ package }} import instrument
+
+    def no(*a, **k):
+        raise AssertionError("the view window called the instrument")
+    monkeypatch.setattr(instrument, "connect", no)
+    monkeypatch.setattr(instrument, "local", no)
+    assert V.problems(viewer.collect()) == []
+
+
+def test_{{ tool }}_view_is_a_command():
+    assert "view" in cli.__doc__ and "def cmd_view" in open(cli.__file__, encoding="utf-8").read()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY") and os.name != "nt", reason="no display")
+def test_{{ tool }}_view_checks_and_opens(capsys):                 # pragma: no cover - needs a display
+    assert cli.main(["view", "--check"]) == 0 and "can run" in capsys.readouterr().out
+    assert cli.main(["view", "--close-after", "1"]) == 0
