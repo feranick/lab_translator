@@ -7,6 +7,10 @@ collect() -> {"title": str, "unit": str (y), "x_label": str (default "nm"),
               "series": [{"name": str, "x": [float], "y": [float]}, ...],
               "points": int, "expected": int | None, "live": bool, "time": "HH:MM:SS", "note": str?, "file": str?}
 
+A map (an EEM, a Raman map; labt 2026.12.17.8): {"kind": "map", "title", "unit" (z), "x_label", "y_label",
+"x": [nx], "y": [ny], "z": [ny rows of nx] (None: not measured yet, or masked), "points", "expected", "live", ...}: the
+window draws a heat map with its colour scale, log scale and contours.
+
 "live" with "expected": the window says "n of N points (measuring)". **Read only, from files**: what a request wrote
 (its results in the request's folder), a record the bridge keeps while a study runs; never the instrument or
 {{ software }} (as the session window's Panel.rows). It runs in the view window's own process, in a thread there.

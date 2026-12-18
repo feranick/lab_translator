@@ -422,3 +422,102 @@ def test_the_setup_s_request_to_end_closes_a_view_window(tmp_path):     # pragma
         assert p.wait(10) == 0
     finally:
         p.kill()
+
+
+# ---- a map (2026.12.17.8: duettat's EEMs, ls6t's maps), as the plot page's
+def _map(rows=None):
+    from test_plotpage import EEM, EM, EX
+    z = EEM if rows is None else [r if i < rows else [None] * len(EM) for i, r in enumerate(EEM)]
+    return {"kind": "map", "title": "sample 1: EEM", "unit": "counts", "x_label": "emission (nm)",
+            "y_label": "excitation (nm)", "x": EM, "y": EX, "z": z, "points": 0, "expected": None, "live": False}
+
+
+def test_a_map_follows_the_contract():
+    assert V.problems(_map()) == []                                         # no "series" for a map
+    bad = V.problems(dict(_map(), z=[[1, 2]]))
+    assert len(bad) == 1 and bad[0].startswith("the map: z has 1 rows")
+    assert V.problems(dict(_map(), kind="surface"))[0] == "'kind' is 'surface': \"map\", or none for series"
+    assert V.map_of(_map()) is not None and V.map_of(LIVE) is None and V.map_of(dict(_map(), x=[1])) is None
+
+
+def test_the_map_s_image_colours_and_words():
+    from lab_translator import mapdata as M
+    d = _map()
+    m = V.map_of(d)
+    lo, hi = V.map_range(m)
+    assert (lo, hi) == M.auto_range(m) and V.map_range(m, "100", "5000") == (100, 5000)
+    assert V.map_range(m, "0", "5000", log=True) == M.auto_range(m, log=True)     # 0 cannot start a log scale
+    assert V.map_range(m, "x", "") == (lo, hi)
+    x, y, pw, ph, ppm = V.map_ppm(m, M.full_view(m), 760, 420, lo, hi)
+    head = b"P6 %d %d 255\n" % (pw, ph)
+    assert ppm.startswith(head) and len(ppm) == len(head) + 3 * pw * ph
+    assert (x, y) == V.map_margins(760)[0::2] and pw == 760 - 76 - 104
+    px, py, _, _ = V.to_px(M.full_view(m), 760, 420, V.map_margins(760))
+
+    def pixel(xv, yv):
+        k = 3 * (int(py(yv) - y) * pw + int(px(xv) - x))
+        return "#" + ppm[len(head) + k:len(head) + k + 3].hex()
+    i, j = M.nearest_cell(m, 450, 350)
+    assert pixel(450, 350) == M.colour(M.norm(m["z"][i][j], lo, hi))              # the cell's colour
+    assert pixel(300, 590) == M.NO_VALUE                                          # no value: grey
+    ops = V.map_layout(d, 760, 420, lo=lo, hi=hi, n_contours=8)
+    assert ops[0][0] == "ppm" and [o[0] for o in ops].count("line") == len(M.contours(m, M.levels(lo, hi, 8)))
+    texts = [o[3] for o in ops if o[0] == "text"]
+    assert "emission (nm)" in texts and "excitation (nm)" in texts and "counts" in texts and V.sig(hi) in texts
+    assert V.map_readout(d, m, 450, 350) == "emission (nm) 449.75 · excitation (nm) 350 · 9999.31 counts"
+    assert V.map_readout(d, m, 300, 590).endswith("no value")
+    from lab_translator import plotpage
+    for words in (V.COLOUR_SCALE, V.AUTO, V.LOG, V.CONTOURS, V.MAP_HINT, V.RESET):
+        assert words in plotpage.PAGE_MAP, words                                   # the plot page's words
+    assert V.map_layout({"kind": "map"}, 600, 400)[0][3] == V.NO_DATA
+
+
+@needs_display
+def test_the_window_draws_a_map_with_its_tools(tmp_path):                 # pragma: no cover - needs a display
+    from lab_translator import mapdata as M
+    state = {"rows": 10}
+
+    def collect():                                                            # a live EEM: a row more each answer
+        state["rows"] += 1
+        return dict(_map(state["rows"]), live=True)
+    w = V.Window("fakt", collect, tmp_path, every_s=0.1)
+    try:
+        w.root.geometry("860x700+0+0")
+        w.data = _map(12)
+        w.root.update()
+        w.redraw()
+        assert w.mode == "map" and not w.cols.winfo_ismapped() and w.map_bar.winfo_ismapped()
+        assert any(w.canvas.type(i) == "image" for i in w.canvas.find_all())
+        cw, ch = w.size()
+        mg = w.margins()
+        px, py, _, _ = V.to_px(w.view(), cw, ch, mg)
+        w.canvas.event_generate("<Motion>", x=int(px(450)), y=int(py(350)))
+        w.root.update()
+        hover = [w.canvas.itemcget(i, "text") for i in w.canvas.find_withtag("hover") if w.canvas.type(i) == "text"]
+        assert len(hover) == 1 and " · excitation (nm) 350 · " in hover[0] and hover[0].endswith("counts")
+        w.canvas.event_generate("<ButtonPress-1>", x=int(px(400)), y=int(py(300)))
+        w.canvas.event_generate("<B1-Motion>", x=int(px(500)), y=int(py(330)))
+        w.canvas.event_generate("<ButtonRelease-1>", x=int(px(500)), y=int(py(330)))
+        w.root.update()
+        assert 399 < w.zoom[0] < w.zoom[1] < 501 and 299 < w.zoom[2] < w.zoom[3] < 331
+        w.data = _map(20)                                                       # the next rows: the zoom stays
+        w.redraw()
+        assert w.zoom is not None
+        w.auto()
+        lo, hi = float(w.lo.get()), float(w.hi.get())
+        r = M.auto_range(V.map_of(w.data), w.zoom)
+        assert (lo, hi) == (float(V.sig(r[0])), float(V.sig(r[1])))             # Auto: what is shown
+        w.log.set(True)
+        w._log_changed()
+        assert w.lo.get() == "" and w.map_range()[0] > 0
+        w.contours.set(True)
+        w.redraw()
+        assert any(w.canvas.type(i) == "line" for i in w.canvas.find_withtag("plot"))
+        w.reset()
+        assert w.zoom is None
+        w.data = LIVE                                                           # series again: their tools back
+        w.redraw()
+        w.root.update()
+        assert w.mode == "series" and w.cols.winfo_ismapped() and not w.map_bar.winfo_ismapped()
+    finally:
+        w.close()

@@ -20,6 +20,12 @@ toggled from the legend; the CSV of what is shown; the meta under the plot. The 
 every digit; any "<" in a text escaped), with a CRC-32 of their text: the page says, in red, when its data differ from what the translator wrote
 (a copy that changed a number).
 
+**A map** (2026.12.17.8: duettat's EEMs, ls6t's maps): `write_map(path, title, unit, x_label, y_label, x, y, z, meta)`,
+z[i][j] at x[j], y[i] (None: no value), a heat map (viridis) with optional contours; hover gives x, y and z; zoom as
+above; the colour scale's range (typed, or Auto: what is shown) and a log scale; the CSV of what is shown; the same
+checksum. `write_plot(path, plot, meta)` writes either, from a result's "plot" ({"kind": "map", ...} or series): the
+template's runner calls it.
+
 `problems(path)` is what a test asks: the page parses, holds its data and their checksum, and refers to no other host.
 """
 from __future__ import annotations
@@ -160,6 +166,10 @@ def problems(page) -> list[str]:
     for i, s in enumerate(d.get("series") or []):
         if len(s.get("x") or []) != len(s.get("y") or []):
             out.append(f"series {i}: x and y differ in length")
+    if d.get("kind") == "map":
+        x, y, z = d.get("x") or [], d.get("y") or [], d.get("z") or []
+        if not x or not y or len(z) != len(y) or any(len(r) != len(x) for r in z):
+            out.append(f"the map's z is not {len(y)} rows of {len(x)} (one per y, one value per x)")
     code = text.replace(p.data, "").replace(SVG_NS, "")
     m = NETWORK.search(code)
     if m:
@@ -299,6 +309,197 @@ el("csv").onclick=function(){var t=csvText();try{var a=document.createElement("a
  var ta=el("csvtext");ta.style.display="block";ta.value=t};
 draw();
 window.plotpage={view:function(){return V.slice()},marks:function(){return marks.map(function(m){return[m.s.name,m.x,m.y]})},csv:csvText,peaks:function(){return peaks().map(function(k){return[k.s.name,k.x,k.y]})}};
+})();
+</script></body></html>
+"""
+
+
+# ==================================================================== a map: z over x and y (labt 2026.12.17.8)
+# duettat's EEMs (excitation x emission, ~36 x 743 values) and ls6t's maps: a heat map (viridis) with optional
+# contours; hover gives x, y and z; zoom as the line page (a box, the wheel on an axis, Reset zoom or a double
+# click); the colour scale's range (typed, or Auto: what is shown) and a log scale; the CSV of what is shown; the meta;
+# the same checksum. The cells are drawn on a canvas; nothing is fetched.
+def map_data_of_args(title: str, unit: str, x_label: str, y_label: str, x, y, z, meta: dict | None = None,
+                     tool: str = "") -> dict:
+    from . import mapdata
+    m = mapdata.clean(x, y, z)
+    return {"kind": "map", "title": str(title or ""), "unit": str(unit or ""), "x_label": str(x_label or ""),
+            "y_label": str(y_label or ""), **m,
+            "meta": {str(k): ("" if v is None else str(v)) for k, v in (meta or {}).items()},
+            "made_by": f"{tool + ' · ' if tool else ''}labt {__version__} plotpage"}
+
+
+def map_html_of(title: str, unit: str, x_label: str, y_label: str, x, y, z, meta: dict | None = None,
+                tool: str = "") -> str:
+    data = map_data_of_args(title, unit, x_label, y_label, x, y, z, meta, tool)
+    text = _data_text(data)
+    crc = f"{zlib.crc32(text.encode('ascii')) & 0xFFFFFFFF:08x}"
+    return (PAGE_MAP.replace("__TITLE__", html.escape(data["title"] or "map"))
+                    .replace("__CRC__", crc)
+                    .replace("__DATA__", text))
+
+
+def write_map(path, title: str, unit: str, x_label: str, y_label: str, x, y, z, meta: dict | None = None,
+              tool: str = "") -> Path:
+    """A map's page at path: z[i][j] at x[j], y[i] (None: no value); x and y in any order. ValueError when the shapes
+    do not agree."""
+    from . import store
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(p, map_html_of(title, unit, x_label, y_label, x, y, z, meta, tool))
+    return p
+
+
+def write_plot(path, plot: dict, meta: dict | None = None, tool: str = "") -> Path:
+    """A result's "plot" (the runner's hook) as its page: {"kind": "map", "x", "y", "z", ...} a map, else series
+    ({"series": [...]}). meta: added to the plot's own."""
+    m = {**(meta or {}), **(plot.get("meta") or {})}
+    t = plot.get("title") or ""
+    if plot.get("kind") == "map":
+        return write_map(path, t, plot.get("unit") or "", plot.get("x_label") or "", plot.get("y_label") or "",
+                         plot.get("x"), plot.get("y"), plot.get("z"), m, tool)
+    return write(path, t, plot.get("unit") or "", plot.get("x_label") or "", plot.get("series") or [], m,
+                 y_label=plot.get("y_label") or "", tool=tool)
+
+
+PAGE_MAP = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+body{font:14px/1.4 -apple-system,"Segoe UI",system-ui,sans-serif;color:#222;background:#fff;margin:0;padding:12px 16px}
+h1{font-size:18px;margin:0 0 2px}#sub{color:#666;font-size:12px;margin-bottom:6px}
+#bad{display:none;background:#b00020;color:#fff;padding:6px 10px;margin:6px 0;border-radius:4px}
+#bar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:4px 0}
+button{font:inherit;padding:2px 10px;border:1px solid #aaa;border-radius:4px;background:#f6f6f6;cursor:pointer}
+button:hover{background:#eee}input[type=number]{font:inherit;width:7em;padding:1px 4px}label{white-space:nowrap}
+#wrap{position:relative}canvas{width:100%;height:auto;display:block;cursor:crosshair;touch-action:none}
+#read{position:absolute;pointer-events:none;background:rgba(255,255,255,.93);border:1px solid #bbb;border-radius:4px;padding:3px 7px;font-size:12px;display:none;white-space:nowrap}
+.mute{color:#666;font-size:12px}h2{font-size:13px;margin:8px 0 3px}
+table{border-collapse:collapse;font-size:12px}td{padding:1px 8px 1px 0;vertical-align:top}td:first-child{color:#666}
+textarea{width:100%;height:8em;font:11px monospace}
+</style></head><body>
+<h1 id="title"></h1><div id="sub"></div><div id="bad"></div>
+<div id="bar"><span>Colour scale <input id="lo" type="number" step="any" title="the lowest colour"> to
+<input id="hi" type="number" step="any" title="the highest colour"></span>
+<button id="auto" title="the range of what is shown">Auto</button>
+<label><input id="log" type="checkbox"> Log</label>
+<label><input id="con" type="checkbox"> Contours</label> <input id="nlev" type="number" min="1" max="50" value="8" style="width:4em" title="how many levels">
+<button id="reset" title="the whole map (or double-click it)">Reset zoom</button>
+<button id="csv" title="the values in the shown range">CSV</button></div>
+<div id="wrap"><canvas id="plot" width="900" height="520"></canvas><div id="read"></div></div>
+<div class="mute">Hover: x, y and the value. Drag: zoom to a box. Wheel on an axis: zoom it. Double-click: the whole map. Grey: no value.</div>
+<h2>About</h2><table id="meta"></table>
+<textarea id="csvtext" style="display:none" readonly></textarea>
+<script id="plotdata" type="application/json" data-crc="__CRC__">__DATA__</script>
+<script>
+(function(){
+"use strict";
+var el=function(i){return document.getElementById(i)},raw=el("plotdata").textContent,D=JSON.parse(raw);
+var VIR=["#440154","#472d7b","#3b528b","#2c728e","#21918c","#28ae80","#5ec962","#addc30","#fde725"],NOV="#eeeeee";
+var W=900,H=520,L=84,R=112,T=16,B=52,cv=el("plot"),cx=cv.getContext("2d"),dpr=window.devicePixelRatio||1;
+cv.width=W*dpr;cv.height=H*dpr;cx.scale(dpr,dpr);
+function crc32(s){var t=crc32.t;if(!t){t=crc32.t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}}
+ var c=-1;for(var i=0;i<s.length;i++)c=(c>>>8)^t[(c^s.charCodeAt(i))&255];return((c^-1)>>>0).toString(16).padStart(8,"0")}
+if(crc32(raw)!==el("plotdata").getAttribute("data-crc")){el("bad").style.display="block";
+ el("bad").textContent="These data differ from what "+(D.made_by||"the translator")+" wrote (checksum): do not use this page's numbers; open the file on the instrument PC."}
+var X=D.x,Y=D.y,Z=D.z,unit=D.unit||"",xl=D.x_label||"x",yl=D.y_label||"y";
+el("title").textContent=D.title||"map";
+var nv=0;Z.forEach(function(r){r.forEach(function(v){if(v!==null)nv++})});
+el("sub").textContent=X.length+" "+xl+" × "+Y.length+" "+yl+" ("+nv+" values)"+(unit?" · in "+unit:"");
+function edges(c){if(c.length===1)return[c[0]-.5,c[0]+.5];var e=[c[0]-(c[1]-c[0])/2];for(var i=1;i<c.length;i++)e.push((c[i-1]+c[i])/2);e.push(c[c.length-1]+(c[c.length-1]-c[c.length-2])/2);return e}
+var EX=edges(X),EY=edges(Y);
+function full(){return[EX[0],EX[EX.length-1],EY[0],EY[EY.length-1]]}
+var V=full();
+function px(v){return L+(v-V[0])/(V[1]-V[0])*(W-L-R)}function py(v){return H-B-(v-V[2])/(V[3]-V[2])*(H-T-B)}
+function ix(p){return V[0]+(p-L)/(W-L-R)*(V[1]-V[0])}function iy(p){return V[2]+(H-B-p)/(H-T-B)*(V[3]-V[2])}
+function vals(view,log){var o=[];for(var i=0;i<Y.length;i++){if(view&&(Y[i]<view[2]||Y[i]>view[3]))continue;
+ for(var j=0;j<X.length;j++){var v=Z[i][j];if(v===null||(log&&v<=0)||(view&&(X[j]<view[0]||X[j]>view[1])))continue;o.push(v)}}return o}
+function autoRange(view,log){var v=vals(view,log);if(!v.length)return null;var lo=Infinity,hi=-Infinity;v.forEach(function(a){if(a<lo)lo=a;if(a>hi)hi=a});
+ if(hi===lo)hi=log?lo*10:lo+(Math.abs(lo)||1);return[lo,hi]}
+function isLog(){return el("log").checked}
+function range(){var a=parseFloat(el("lo").value),b=parseFloat(el("hi").value);if(isFinite(a)&&isFinite(b)&&b>a&&(!isLog()||a>0))return[a,b];
+ var r=autoRange(null,isLog());return r||[0,1]}
+function setAuto(view){var r=autoRange(view,isLog());if(r){el("lo").value=+r[0].toPrecision(6);el("hi").value=+r[1].toPrecision(6)}draw()}
+function norm(v,lo,hi,log){if(v===null||(log&&(v<=0||lo<=0)))return null;if(log){v=Math.log10(v);lo=Math.log10(lo);hi=Math.log10(hi)}
+ var t=hi!==lo?(v-lo)/(hi-lo):.5;return Math.min(1,Math.max(0,t))}
+function hex(h){return[parseInt(h.substr(1,2),16),parseInt(h.substr(3,2),16),parseInt(h.substr(5,2),16)]}
+var VR=VIR.map(hex);
+function rgb(t){var p=t*(VR.length-1),k=Math.min(Math.floor(p),VR.length-2),f=p-k,a=VR[k],b=VR[k+1];
+ return[0,1,2].map(function(c){return Math.round(a[c]*(1-f)+b[c]*f)})}
+function colour(t){if(t===null)return NOV;return"#"+rgb(t).map(function(c){return("0"+c.toString(16)).slice(-2)}).join("")}
+function even(c){if(c.length<3)return true;var s=c[1]-c[0];for(var i=2;i<c.length;i++)if(Math.abs(c[i]-c[i-1]-s)>Math.abs(s)*0.01)return false;return true}
+var EVEN=even(X)&&even(Y),off=document.createElement("canvas");off.width=X.length;off.height=Y.length;
+function levels(lo,hi,n,log){n=Math.max(1,Math.min(50,n|0));var o=[];if(log){if(lo<=0||hi<=0)return o;var a=Math.log10(lo),b=Math.log10(hi);
+ for(var k=1;k<=n;k++)o.push(Math.pow(10,a+(b-a)*k/(n+1)));return o}for(k=1;k<=n;k++)o.push(lo+(hi-lo)*k/(n+1));return o}
+function contours(lv){var o=[];for(var i=0;i<Y.length-1;i++)for(var j=0;j<X.length-1;j++){
+ var a=Z[i][j],b=Z[i][j+1],c=Z[i+1][j+1],d=Z[i+1][j];if(a===null||b===null||c===null||d===null)continue;
+ var lo=Math.min(a,b,c,d),hi=Math.max(a,b,c,d);
+ lv.forEach(function(Lv){if(lo===hi||Lv<lo||Lv>hi)return;var P=[],E=[[X[j],Y[i],X[j+1],Y[i],a,b],[X[j+1],Y[i],X[j+1],Y[i+1],b,c],[X[j+1],Y[i+1],X[j],Y[i+1],c,d],[X[j],Y[i+1],X[j],Y[i],d,a]];
+  E.forEach(function(e){if((e[4]<Lv)!==(e[5]<Lv)){var f=(Lv-e[4])/(e[5]-e[4]);P.push([e[0]+(e[2]-e[0])*f,e[1]+(e[3]-e[1])*f])}});
+  if(P.length===2)o.push([Lv,P[0],P[1]]);else if(P.length===4){if(((a+b+c+d)/4>=Lv)===(a>=Lv)){o.push([Lv,P[0],P[1]]);o.push([Lv,P[2],P[3]])}
+  else{o.push([Lv,P[3],P[0]]);o.push([Lv,P[1],P[2]])}}})}return o}
+function nice(lo,hi,n){var st=Math.pow(10,Math.floor(Math.log10((hi-lo)/n))),e=(hi-lo)/n/st;st*=e>=5?10:e>=2?5:e>=1?2:1;
+ var o=[];for(var v=Math.ceil(lo/st)*st;v<=hi+st*1e-9;v+=st)o.push(Math.abs(v)<st*1e-9?0:v);return{v:o,st:st}}
+function fmt(v,st){var d=Math.max(0,Math.min(8,-Math.floor(Math.log10(st))));return v.toFixed(d)}
+function sig(v){if(v===0)return"0";var a=Math.abs(v);return a>=1e5||a<1e-3?v.toExponential(4):String(+v.toPrecision(6))}
+function lab(s,v){return/^\S{1,4}$/.test(s)?sig(v)+" "+s:s+" "+sig(v)}
+var segs=[];
+function draw(){var r=range(),lo=r[0],hi=r[1],log=isLog();cx.clearRect(0,0,W,H);
+ cx.fillStyle=NOV;cx.fillRect(L,T,W-L-R,H-T-B);cx.save();cx.beginPath();cx.rect(L,T,W-L-R,H-T-B);cx.clip();
+ if(EVEN){var ni=Y.length,nj=X.length,img=off.getContext("2d").createImageData(nj,ni),d=img.data;   // one pixel a cell, stretched: no seams
+  for(var i=0;i<ni;i++)for(var j=0;j<nj;j++){var t=norm(Z[i][j],lo,hi,log),q=4*((ni-1-i)*nj+j);if(t===null){d[q+3]=0;continue}
+   var c=rgb(t);d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255}
+  off.getContext("2d").putImageData(img,0,0);cx.imageSmoothingEnabled=false;
+  cx.drawImage(off,px(EX[0]),py(EY[ni]),px(EX[nj])-px(EX[0]),py(EY[0])-py(EY[ni]))}
+ else for(var i=0;i<Y.length;i++){if(EY[i+1]<V[2]||EY[i]>V[3])continue;var y0=Math.floor(py(EY[i+1])),y1=Math.ceil(py(EY[i]));
+  for(var j=0;j<X.length;j++){if(EX[j+1]<V[0]||EX[j]>V[1])continue;var t=norm(Z[i][j],lo,hi,log);if(t===null)continue;
+   cx.fillStyle=colour(t);var x0=Math.floor(px(EX[j]));cx.fillRect(x0,y0,Math.ceil(px(EX[j+1]))-x0,y1-y0)}}
+ segs=el("con").checked?contours(levels(lo,hi,+el("nlev").value||8,log)):[];
+ if(segs.length){cx.strokeStyle="rgba(255,255,255,.85)";cx.lineWidth=1.1;cx.beginPath();segs.forEach(function(s){cx.moveTo(px(s[1][0]),py(s[1][1]));cx.lineTo(px(s[2][0]),py(s[2][1]))});cx.stroke()}
+ cx.restore();cx.strokeStyle="#bbb";cx.lineWidth=1;cx.strokeRect(L+.5,T+.5,W-L-R-1,H-T-B-1);
+ cx.fillStyle="#444";cx.font="12px -apple-system,Segoe UI,sans-serif";
+ var tx=nice(V[0],V[1],6),ty=nice(V[2],V[3],5);cx.textAlign="center";cx.textBaseline="top";
+ tx.v.forEach(function(v){cx.fillText(fmt(v,tx.st),px(v),H-B+6)});cx.fillText(xl,(L+W-R)/2,H-18);
+ cx.textAlign="right";cx.textBaseline="middle";ty.v.forEach(function(v){cx.fillText(fmt(v,ty.st),L-6,py(v))});
+ cx.save();cx.translate(16,(T+H-B)/2);cx.rotate(-Math.PI/2);cx.textAlign="center";cx.fillText(yl,0,0);cx.restore();
+ var bx=W-R+22,bw=16,n=120;for(var k=0;k<n;k++){cx.fillStyle=colour(k/(n-1));var ya=H-B-(k+1)*(H-T-B)/n;cx.fillRect(bx,ya,bw,(H-T-B)/n+.6)}
+ cx.strokeStyle="#bbb";cx.strokeRect(bx+.5,T+.5,bw,H-T-B-1);cx.fillStyle="#444";cx.textAlign="left";
+ function by(v){var t=norm(v,lo,hi,log);return H-B-t*(H-T-B)}
+ var bt=[];if(log){for(var e=Math.ceil(Math.log10(lo));e<=Math.floor(Math.log10(hi));e++)bt.push(Math.pow(10,e));if(bt.length<2)bt=[lo,hi]}else bt=nice(lo,hi,5).v.filter(function(v){return v>=lo&&v<=hi});
+ bt.forEach(function(v){var yy=by(v);cx.fillRect(bx+bw,yy,4,1);cx.fillText(sig(v),bx+bw+6,yy)});
+ if(segs.length)levels(lo,hi,+el("nlev").value||8,log).forEach(function(v){var yy=by(v);cx.fillStyle="#fff";cx.fillRect(bx,yy,bw,1)});
+ cx.fillStyle="#444";cx.textAlign="center";cx.textBaseline="bottom";cx.fillText(unit,bx+bw/2,T-2>10?T-2:12)}
+function at(ev){var r=cv.getBoundingClientRect();return[(ev.clientX-r.left)*W/r.width,(ev.clientY-r.top)*H/r.height]}
+function inPlot(q){return q[0]>=L&&q[0]<=W-R&&q[1]>=T&&q[1]<=H-B}
+function near(c,v){var lo=0,hi=c.length-1;if(v<=c[0])return 0;if(v>=c[hi])return hi;while(hi-lo>1){var m=(lo+hi)>>1;if(c[m]<v)lo=m;else hi=m}return v-c[lo]<=c[hi]-v?lo:hi}
+function readAt(xv,yv){var i=near(Y,yv),j=near(X,xv),v=Z[i][j];return{i:i,j:j,text:lab(xl,X[j])+" · "+lab(yl,Y[i])+" · "+(v===null?"no value":sig(v)+(unit?" "+unit:""))}}
+var rd=el("read"),drag=null,box=null;
+function hover(q){draw();if(drag){cx.strokeStyle="#fff";cx.setLineDash([4,3]);cx.strokeRect(Math.min(drag[0],q[0]),Math.min(drag[1],q[1]),Math.abs(q[0]-drag[0]),Math.abs(q[1]-drag[1]));cx.setLineDash([]);rd.style.display="none";return}
+ if(!inPlot(q)){rd.style.display="none";return}var a=readAt(ix(q[0]),iy(q[1]));
+ cx.strokeStyle="rgba(0,0,0,.55)";cx.setLineDash([3,3]);cx.beginPath();cx.moveTo(q[0],T);cx.lineTo(q[0],H-B);cx.moveTo(L,q[1]);cx.lineTo(W-R,q[1]);cx.stroke();cx.setLineDash([]);
+ rd.textContent=a.text;rd.style.display="block";var r=cv.getBoundingClientRect(),sx=q[0]*r.width/W,sy=q[1]*r.height/H;
+ rd.style.left=(sx+14+rd.offsetWidth>r.width?sx-14-rd.offsetWidth:sx+14)+"px";rd.style.top=Math.max(0,sy-12-rd.offsetHeight)+"px"}
+cv.addEventListener("mousemove",function(ev){hover(at(ev))});
+cv.addEventListener("mouseleave",function(){rd.style.display="none";if(!drag)draw()});
+cv.addEventListener("mousedown",function(ev){var q=at(ev);if(inPlot(q)){drag=q;ev.preventDefault()}});
+window.addEventListener("mouseup",function(ev){if(!drag)return;var q=at(ev),d=drag;drag=null;
+ if(Math.abs(q[0]-d[0])>6&&Math.abs(q[1]-d[1])>6)V=[ix(Math.min(d[0],q[0])),ix(Math.max(d[0],q[0])),iy(Math.max(d[1],q[1])),iy(Math.min(d[1],q[1]))];draw()});
+cv.addEventListener("dblclick",function(){V=full();draw()});
+cv.addEventListener("wheel",function(ev){var q=at(ev);ev.preventDefault();var f=ev.deltaY>0?1.25:0.8,cxv=ix(Math.min(Math.max(q[0],L),W-R)),cyv=iy(Math.min(Math.max(q[1],T),H-B));
+ var onX=q[1]>H-B,onY=q[0]<L;if(!onY){V[0]=cxv-(cxv-V[0])*f;V[1]=cxv+(V[1]-cxv)*f}if(!onX){V[2]=cyv-(cyv-V[2])*f;V[3]=cyv+(V[3]-cyv)*f}draw()},{passive:false});
+el("reset").onclick=function(){V=full();draw()};el("auto").onclick=function(){setAuto(V)};
+["lo","hi","nlev"].forEach(function(k){el(k).oninput=draw});["log","con"].forEach(function(k){el(k).onchange=function(){if(k==="log")setAuto(null);else draw()}});
+var mt=el("meta");function row(a,b){var tr=document.createElement("tr"),t1=document.createElement("td"),t2=document.createElement("td");t1.textContent=a;t2.textContent=b;tr.appendChild(t1);tr.appendChild(t2);mt.appendChild(tr)}
+Object.keys(D.meta||{}).forEach(function(k){row(k,D.meta[k])});row("made by",D.made_by||"");
+function csvText(){var js=[],o;for(var j=0;j<X.length;j++)if(X[j]>=V[0]&&X[j]<=V[1])js.push(j);
+ o=['"'+(yl+" \\ "+xl).replace(/"/g,'""')+'",'+js.map(function(j){return X[j]}).join(",")];
+ for(var i=0;i<Y.length;i++){if(Y[i]<V[2]||Y[i]>V[3])continue;o.push(Y[i]+","+js.map(function(j){return Z[i][j]===null?"":Z[i][j]}).join(","))}return o.join("\n")+"\n"}
+el("csv").onclick=function(){var t=csvText();try{var a=document.createElement("a");a.download=(D.title||"map").replace(/[^\w.-]+/g,"_")+".csv";
+ a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(t);document.body.appendChild(a);a.click();a.remove()}catch(e){}
+ var ta=el("csvtext");ta.style.display="block";ta.value=t};
+setAuto(null);
+window.plotpage={kind:"map",view:function(){return V.slice()},range:function(){return range()},csv:csvText,read:function(x,y){return readAt(x,y).text},
+ segments:function(){return segs.length},colour:function(t){return colour(t)},pixel:function(x,y){var p=cx.getImageData(Math.round(px(x)*dpr),Math.round(py(y)*dpr),1,1).data;return"#"+[p[0],p[1],p[2]].map(function(c){return("0"+c.toString(16)).slice(-2)}).join("")}};
 })();
 </script></body></html>
 """

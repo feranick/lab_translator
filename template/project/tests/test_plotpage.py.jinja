@@ -45,6 +45,20 @@ def test_a_kind_s_plot_becomes_its_page_named_in_the_result(monkeypatch):
     assert got["ok"] and got["kind"] == "html" and got["text"] == (f / res["plot_file"]).read_text(encoding="utf-8")
 
 
+def test_a_kind_s_map_becomes_its_map_page(monkeypatch):
+    """A map (labt 2026.12.17.8): "plot": {"kind": "map", "x", "y", "z", ...}, z[i][j] at x[j], y[i]."""
+    plot = {"kind": "map", "title": "a test map", "unit": "counts", "x_label": "emission (nm)",
+            "y_label": "excitation (nm)", "x": [300.0, 310.0, 320.0], "y": [250.0, 260.0],
+            "z": [[1.0, None, 3.0], [4.0, 5.0, 6.0]]}
+    monkeypatch.setitem(runner.KIND_RUNNERS, "wait", lambda inst, study, stopped: {"plot": plot})
+    st = _finished(api.run_studies({"m": I.QUICK}, wait_s=0, inline=True))
+    res = st["results"]["m"]
+    f = api.STORE.find(st["request"])
+    assert res["plot_file"] == "m/plot.html" and plotpage.problems(f / res["plot_file"]) == []
+    d = plotpage.data_of((f / res["plot_file"]).read_text(encoding="utf-8"))
+    assert d["kind"] == "map" and d["z"] == plot["z"] and d["meta"]["study"] == "m"
+
+
 def test_get_file_gives_the_request_s_own_files_only(monkeypatch):
     st = _finished(api.run_studies({"w": I.QUICK}, wait_s=0, inline=True))
     rid = st["request"]

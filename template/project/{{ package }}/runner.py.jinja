@@ -51,18 +51,18 @@ KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics}      
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
     """A kind's result with "plot": {"title", "unit", "x_label", "series": [{"name", "x", "y"}], "meta"?} (the view
-    window's series) gets its interactive page (labt's plotpage) in the study's folder, named in the result as
-    plot_file (relative to the request's folder: get_file serves it to the chat); the data are in the page, not in
-    result.json (labt 2026.12.17.3, duettat's request)."""
+    window's series), or a map {"kind": "map", "title", "unit", "x_label", "y_label", "x", "y", "z", "meta"?} (z[i][j]
+    at x[j], y[i]; labt 2026.12.17.8), gets its interactive page (labt's plotpage) in the study's folder, named in the
+    result as plot_file (relative to the request's folder: get_file serves it to the chat); the data are in the page,
+    not in result.json (labt 2026.12.17.3, duettat's request)."""
     if not isinstance(res, dict) or not isinstance(res.get("plot"), dict):
         return res
     from lab_translator import plotpage
     out = {k: v for k, v in res.items() if k != "plot"}
-    p = res["plot"]
+    p = dict(res["plot"], title=res["plot"].get("title") or name)
     meta = {"instrument": "{{ title }}", "request": R.request(f).get("id", f.name), "study": name,
-            "written": time.strftime("%Y-%m-%d %H:%M:%S"), **(p.get("meta") or {})}
-    plotpage.write(Path(f) / name / "plot.html", p.get("title") or name, p.get("unit") or "", p.get("x_label") or "",
-                   p.get("series") or [], meta, y_label=p.get("y_label") or "", tool="{{ tool }} " + __version__)
+            "written": time.strftime("%Y-%m-%d %H:%M:%S")}
+    plotpage.write_plot(Path(f) / name / "plot.html", p, meta, tool="{{ tool }} " + __version__)
     out["plot_file"] = f"{name}/plot.html"
     return out
 

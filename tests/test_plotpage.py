@@ -141,3 +141,142 @@ def test_a_request_s_file_for_the_chat(tmp_path):
     except (OSError, NotImplementedError):
         return
     assert "not in request" in R.read_output(f, "s/link.json")["errors"][0]           # a link out: refused
+
+
+# ---- a map (2026.12.17.8: duettat's EEMs, ls6t's maps)
+from lab_translator import mapdata as M  # noqa: E402
+
+EX = [250 + 10 * i for i in range(36)]                     # excitation (y), 36
+EM = [260 + 0.75 * k for k in range(743)]                  # emission (x), 743
+
+
+def _eem(a, b):
+    if b <= a + 10:
+        return None                                          # masked: the scatter line and below
+    return round(1e4 * math.exp(-((a - 350) / 40) ** 2 - ((b - 450) / 30) ** 2)
+                 + 3e3 * math.exp(-((a - 280) / 20) ** 2 - ((b - 330) / 15) ** 2), 2)
+
+
+EEM = [[_eem(a, b) for b in EM] for a in EX]
+
+
+def test_a_map_is_checked_and_ordered():
+    m = M.clean([3, 1, 2], [20, 10], [[3, 1, 2], [6, float("nan"), 5]])
+    assert m == {"x": [1.0, 2.0, 3.0], "y": [10.0, 20.0], "z": [[None, 5.0, 6.0], [1.0, 2.0, 3.0]]}
+    for bad in (([1, 2], [1], [[1, 2, 3]]), ([1, 1], [1], [[1, 2]]), ([], [1], [[]]), ([1, None], [1], [[1, 2]])):
+        with pytest.raises(ValueError):
+            M.clean(*bad)
+    assert M.edges([1, 2, 4]) == [0.5, 1.5, 3.0, 5.0] and M.edges([7]) == [6.5, 7.5]
+    assert M.full_view(m) == (0.5, 3.5, 5.0, 25.0) and M.auto_range(m) == (1.0, 6.0)
+    assert M.auto_range(m, log=True) == (1.0, 6.0) and M.auto_range(m, view=(0, 2.5, 0, 15)) == (5.0, 5.0 + 5.0)
+    assert M.nearest_cell(m, 2.4, 19) == (1, 1)
+
+
+def test_the_colour_scale_and_levels():
+    assert M.colour(0) == "#440154" and M.colour(1) == "#fde725" and M.colour(0.5) == "#21918c"
+    assert M.colour(None) == M.NO_VALUE
+    assert M.norm(5, 0, 10) == 0.5 and M.norm(-3, 0, 10) == 0 and M.norm(20, 0, 10) == 1
+    assert M.norm(100, 1, 10000, log=True) == 0.5 and M.norm(0, 1, 100, log=True) is None
+    assert M.levels(1, 6, 4) == [2, 3, 4, 5] and M.levels(1, 1000, 2, log=True) == pytest.approx([10, 100])
+
+
+def test_contours_by_marching_squares():
+    x = [i * 0.5 for i in range(41)]
+    cone = M.clean(x, x, [[math.hypot(a - 10, b - 10) for a in x] for b in x])
+    seg = M.contours(cone, [5.0])
+    radii = [math.hypot(px - 10, py - 10) for s in seg for px, py in ((s[1], s[2]), (s[3], s[4]))]
+    assert len(seg) > 40 and max(abs(r - 5) for r in radii) < 0.02     # a circle of radius 5
+    saddle = M.clean([0, 1], [0, 1], [[1, 0], [0, 1]])                               # a and c high, b and d low
+    s = M.contours(saddle, [0.5])
+    assert len(s) == 2 and {(round(a[1], 2), round(a[2], 2), round(a[3], 2), round(a[4], 2)) for a in s} == \
+        {(0.5, 0.0, 1.0, 0.5), (0.5, 1.0, 0.0, 0.5)}                                 # mean 0.5 >= 0.5: a, c joined
+    holed = M.clean([0, 1], [0, 1], [[1, None], [0, 1]])
+    assert M.contours(holed, [0.5]) == []
+
+
+def test_a_map_page_holds_its_data_whole(tmp_path):
+    p = P.write_map(tmp_path / "eem.html", "sample 1: EEM", "counts", "emission (nm)", "excitation (nm)",
+                    EM, EX, EEM, {"instrument": "the Duetta"}, tool="duettat")
+    assert P.problems(p) == []
+    d = P.data_of(p.read_text(encoding="utf-8"))
+    assert d["kind"] == "map" and d["x"] == EM and d["y"] == EX and d["z"] == EEM and d["unit"] == "counts"
+    assert p.stat().st_size < 200_000                                   # an EEM of 36 x 743, two decimals: a chat's
+    assert len(P.PAGE_MAP) < 16_000
+    with pytest.raises(ValueError):
+        P.write_map(tmp_path / "bad.html", "t", "", "", "", [1, 2], [1], [[1]])
+    t = p.read_text(encoding="utf-8")
+    assert P.problems(t.replace('"z":[[', '"z":[[1,', 1))[0] == "the data's checksum does not match"
+
+
+def test_write_plot_chooses_the_page(tmp_path):
+    a = P.write_plot(tmp_path / "a.html", {"kind": "map", "title": "m", "x": [1, 2], "y": [1], "z": [[1, 2]]},
+                     meta={"study": "s"})
+    b = P.write_plot(tmp_path / "b.html", {"title": "l", "series": SERIES, "meta": {"set": "x"}}, meta={"study": "s"})
+    assert P.data_of(a.read_text(encoding="utf-8"))["kind"] == "map"
+    db = P.data_of(b.read_text(encoding="utf-8"))
+    assert "kind" not in db and db["meta"] == {"study": "s", "set": "x"} and P.problems(b) == []
+
+
+@pytest.mark.skipif(_chrome() is None, reason="no Playwright and Chrome here")
+def test_the_map_page_works_in_a_browser_with_no_network(tmp_path):     # pragma: no cover - needs a browser
+    from playwright.sync_api import sync_playwright
+    page = P.write_map(tmp_path / "eem.html", "sample 1: EEM", "counts", "emission (nm)", "excitation (nm)",
+                       EM, EX, EEM, {"instrument": "the Duetta"})
+    bad = tmp_path / "bad.html"
+    bad.write_text(page.read_text(encoding="utf-8").replace("9999.31", "9999.32", 1), encoding="utf-8")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which(_chrome()), args=["--no-sandbox"])
+        try:
+            ctx = b.new_context(offline=True, viewport={"width": 1000, "height": 900})
+            reqs, errs = [], []
+            ctx.on("request", lambda r: reqs.append(r.url))
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+            pg.goto(page.as_uri())
+            m = M.clean(EM, EX, EEM)
+            lo, hi = M.auto_range(m)
+            assert pg.evaluate("plotpage.range()") == [lo, hi]
+            assert pg.evaluate("plotpage.read(450, 350)") == "emission (nm) 449.75 · excitation (nm) 350 · 9999.31 counts"
+            assert pg.evaluate("plotpage.read(300, 590)").endswith("no value")
+            for t in (0, 0.3, 0.5, 0.77, 1):                                  # the same colours as labt's Python
+                assert pg.evaluate(f"plotpage.colour({t})") == M.colour(t)
+            i, j = M.nearest_cell(m, 450, 350)
+            assert pg.evaluate("plotpage.pixel(450, 350)") == M.colour(M.norm(m["z"][i][j], lo, hi))   # drawn
+            assert pg.evaluate("plotpage.pixel(300, 590)") == M.NO_VALUE                               # grey
+            pg.check("#con")
+            assert pg.evaluate("plotpage.segments()") == len(M.contours(m, M.levels(lo, hi, 8)))     # as Python's
+            box = pg.locator("#plot").bounding_box()
+
+            def at(xv, yv):
+                v = pg.evaluate("plotpage.view()")
+                return (box["x"] + (84 + (xv - v[0]) / (v[1] - v[0]) * 704) * box["width"] / 900,
+                        box["y"] + (468 - (yv - v[2]) / (v[3] - v[2]) * 452) * box["height"] / 520)
+            pg.mouse.move(*at(450, 350))
+            assert pg.locator("#read").inner_text() == "emission (nm) 449.75 · excitation (nm) 350 · 9999.31 counts"
+            pg.mouse.move(*at(400, 300))
+            pg.mouse.down()
+            pg.mouse.move(*at(500, 400))
+            pg.mouse.up()
+            v = pg.evaluate("plotpage.view()")
+            assert 399 < v[0] < v[1] < 501 and 299 < v[2] < v[3] < 401                         # zoomed to the box
+            csv = pg.evaluate("plotpage.csv()").splitlines()
+            assert csv[0].startswith('"excitation (nm) \\ emission (nm)",') and len(csv) == 1 + 10
+            pg.click("#auto")
+            assert pg.evaluate("plotpage.range()")[1] == 9999.31
+            pg.check("#log")
+            r = pg.evaluate("plotpage.range()")
+            assert r[0] > 0 and r == list(M.auto_range(m, log=True))                            # positive values only
+            pg.fill("#lo", "100")
+            pg.fill("#hi", "5000")
+            assert pg.evaluate("plotpage.range()") == [100, 5000]
+            pg.mouse.dblclick(*at(450, 350))
+            assert pg.evaluate("plotpage.view()") == list(M.full_view(m))                       # the whole map
+            pg.click("#csv")
+            assert len(pg.locator("#csvtext").input_value().splitlines()) == 37
+            assert not pg.locator("#bad").is_visible()
+            pg.goto(bad.as_uri())
+            assert pg.locator("#bad").is_visible()
+            assert errs == [] and all(u.startswith(("file:", "data:")) for u in reqs), (errs, reqs)
+        finally:
+            b.close()

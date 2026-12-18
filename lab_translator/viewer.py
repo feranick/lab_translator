@@ -28,6 +28,12 @@ nearest point; the last two give Δx, Δy and y2/y1; Clear marks); peaks (the lo
 in the shown range: a list, not a fit); the series toggled from the legend. All of it on what collect() gave: read
 only, as the rest.
 
+A map (2026.12.17.8: duettat's EEMs, ls6t's maps): `{"kind": "map", "title", "unit", "x_label", "y_label", "x",
+"y", "z", "points", "expected", "live", ...}`, z[i][j] at x[j], y[i] (None: no value yet): a heat map (one image),
+grey where there is no value, its colour bar; hover gives x, y and the value; zoom as above; the colour scale's range
+(empty: what there is, kept up while live; Auto: what is shown), Log, Contours (how many levels). The plot page's
+words and colours (lab_translator.mapdata).
+
 `check()` is `<tool> view --check`: tkinter loads, a window can be made, and `collect()` answers to the contract.
 `layout()` is what the canvas shows, as drawing steps, tested without a display.
 """
@@ -87,7 +93,20 @@ def problems(data) -> list[str]:
     if not isinstance(data, dict):
         return [f"collect() gave {type(data).__name__}, not a dict"]
     out = []
+    is_map = data.get("kind") == "map"
+    if is_map:                                       # a map: {"kind": "map", "x", "y", "z"} in place of "series"
+        from . import mapdata
+        try:
+            mapdata.clean(data.get("x"), data.get("y"), data.get("z"))
+        except (ValueError, TypeError) as e:
+            out.append(f"the map: {e}")
+        if data.get("y_label") is not None and not isinstance(data["y_label"], str):
+            out.append(f"'y_label' is {type(data['y_label']).__name__}, not str")
+    elif data.get("kind") not in (None, "series"):
+        out.append(f"'kind' is {data['kind']!r}: \"map\", or none for series")
     for k, kind in (("title", str), ("series", list), ("points", int), ("live", bool)):
+        if is_map and k == "series":
+            continue
         if k not in data:
             out.append(f"no {k!r}")
         elif not isinstance(data[k], kind) or (kind is int and isinstance(data[k], bool)):
@@ -205,16 +224,19 @@ def full_view(ser: list[dict]) -> tuple | None:
     return x0, x1, y0, y1
 
 
-def to_px(view: tuple, w: int, h: int):
-    """The view's transform: (px(x), py(y), ix(px), iy(py))."""
+def to_px(view: tuple, w: int, h: int, margins: tuple | None = None):
+    """The view's transform: (px(x), py(y), ix(px), iy(py)). margins: (left, right, top, bottom), the line plot's
+    by default (a map's leave room for its colour bar)."""
+    ml, mr, mt, mb = margins or (L, R, T, B)
     x0, x1, y0, y1 = view
-    sx, sy = (w - L - R) / (x1 - x0), (h - T - B) / (y1 - y0)
-    return (lambda x: L + (x - x0) * sx, lambda y: h - B - (y - y0) * sy,
-            lambda p: x0 + (p - L) / sx, lambda p: y0 + (h - B - p) / sy)
+    sx, sy = (w - ml - mr) / (x1 - x0), (h - mt - mb) / (y1 - y0)
+    return (lambda x: ml + (x - x0) * sx, lambda y: h - mb - (y - y0) * sy,
+            lambda p: x0 + (p - ml) / sx, lambda p: y0 + (h - mb - p) / sy)
 
 
-def in_plot(qx: float, qy: float, w: int, h: int) -> bool:
-    return L <= qx <= w - R and T <= qy <= h - B
+def in_plot(qx: float, qy: float, w: int, h: int, margins: tuple | None = None) -> bool:
+    ml, mr, mt, mb = margins or (L, R, T, B)
+    return ml <= qx <= w - mr and mt <= qy <= h - mb
 
 
 def nearest(s: dict, x: float) -> int:
@@ -294,26 +316,167 @@ def peaks_text(found: list[dict], threshold, many: bool) -> list[str]:
     return [f"{k['series'] + '  ' if many else ''}{sig(k['x'])}  {sig(k['y'])}" for k in found]
 
 
-def zoom_box(view: tuple, w: int, h: int, a: tuple, b: tuple) -> tuple | None:
+def zoom_box(view: tuple, w: int, h: int, a: tuple, b: tuple, margins: tuple | None = None) -> tuple | None:
     """The view of a box dragged from a to b (canvas pixels), or None for a box too small (a click)."""
     if abs(a[0] - b[0]) <= CLICK_PX or abs(a[1] - b[1]) <= CLICK_PX:
         return None
-    _, _, ix, iy = to_px(view, w, h)
+    _, _, ix, iy = to_px(view, w, h, margins)
     return (ix(min(a[0], b[0])), ix(max(a[0], b[0])), iy(max(a[1], b[1])), iy(min(a[1], b[1])))
 
 
-def zoom_wheel(view: tuple, w: int, h: int, qx: float, qy: float, closer: bool) -> tuple:
+def zoom_wheel(view: tuple, w: int, h: int, qx: float, qy: float, closer: bool, margins: tuple | None = None) -> tuple:
     """The wheel at (qx, qy): on the x axis (under the plot) x only, on the y axis (left of it) y only, in the plot
     both; about the point under the mouse."""
+    ml, mr, mt, mb = margins or (L, R, T, B)
     f = 0.8 if closer else 1.25
-    _, _, ix, iy = to_px(view, w, h)
-    cx, cy = ix(min(max(qx, L), w - R)), iy(min(max(qy, T), h - B))
+    _, _, ix, iy = to_px(view, w, h, margins)
+    cx, cy = ix(min(max(qx, ml), w - mr)), iy(min(max(qy, mt), h - mb))
     x0, x1, y0, y1 = view
-    if qx >= L:
+    if qx >= ml:
         x0, x1 = cx - (cx - x0) * f, cx + (x1 - cx) * f
-    if qy <= h - B:
+    if qy <= h - mb:
         y0, y1 = cy - (cy - y0) * f, cy + (y1 - cy) * f
     return x0, x1, y0, y1
+
+
+# ==================================================================== a map (2026.12.17.8: duettat's EEMs, ls6t's maps)
+# As the plot page's map, with its words: a heat map (viridis), grey where there is no value; hover gives x, y and
+# the value; zoom as above; the colour scale's range (empty: what there is, kept up while live; Auto: what is shown)
+# and a log scale; contours.
+COLOUR_SCALE, AUTO, LOG, CONTOURS = "Colour scale", "Auto", "Log", "Contours"
+MAP_HINT = "Hover: x, y and the value. Drag: zoom to a box. Wheel on an axis: zoom it. Double-click: the whole map. Grey: no value."
+BAR_W = 16                                           # the colour bar, right of the plot
+
+
+def map_of(data: dict | None) -> dict | None:
+    """The map in collect()'s answer ({"kind": "map", "x", "y", "z"}), checked and ordered, or None."""
+    from . import mapdata
+    d = data or {}
+    if d.get("kind") != "map":
+        return None
+    try:
+        return mapdata.clean(d.get("x"), d.get("y"), d.get("z"))
+    except (ValueError, TypeError):
+        return None
+
+
+def map_margins(w: int) -> tuple[int, int, int, int]:
+    """The plot's margins for a map: room on the right for the colour bar and its numbers."""
+    return L + 8, 104, T, B + 4
+
+
+def map_ppm(m: dict, view: tuple, w: int, h: int, lo: float, hi: float, log: bool = False) -> tuple:
+    """The heat map as a PPM image the size of the plot: (x, y, width, height, bytes). Each pixel takes the colour
+    of the cell under its centre; outside the map or without a value, grey. A row of pixels is made once for each
+    row of cells it shows."""
+    import bisect
+
+    from . import mapdata
+    ml, mr, mt, mb = map_margins(w)
+    pw, ph = max(1, w - ml - mr), max(1, h - mt - mb)
+    ex, ey = mapdata.edges(m["x"]), mapdata.edges(m["y"])
+    x0, x1, y0, y1 = view
+    grey = bytes.fromhex(mapdata.NO_VALUE[1:])
+    cols = []
+    for k in range(pw):
+        xv = x0 + (k + 0.5) / pw * (x1 - x0)
+        j = bisect.bisect_right(ex, xv) - 1
+        cols.append(j if 0 <= j < len(m["x"]) else None)
+    rows_of, out = {}, bytearray()
+    for r in range(ph):
+        yv = y1 - (r + 0.5) / ph * (y1 - y0)
+        i = bisect.bisect_right(ey, yv) - 1
+        i = i if 0 <= i < len(m["y"]) else None
+        if i not in rows_of:
+            if i is None:
+                rows_of[i] = grey * pw
+            else:
+                cells, line = {}, bytearray()
+                for j in cols:
+                    if j not in cells:
+                        cells[j] = grey if j is None else \
+                            bytes.fromhex(mapdata.colour(mapdata.norm(m["z"][i][j], lo, hi, log))[1:])
+                    line += cells[j]
+                rows_of[i] = bytes(line)
+        out += rows_of[i]
+    return ml, mt, pw, ph, b"P6 %d %d 255\n" % (pw, ph) + bytes(out)
+
+
+def map_range(m: dict, lo_text: str = "", hi_text: str = "", log: bool = False) -> tuple[float, float]:
+    """The colour scale's range: the two typed numbers when they make one (positive on a log scale), else what the
+    map holds; (0, 1) without any value."""
+    from . import mapdata
+    try:
+        lo, hi = float(lo_text), float(hi_text)
+        if math.isfinite(lo) and math.isfinite(hi) and hi > lo and (lo > 0 or not log):
+            return lo, hi
+    except (TypeError, ValueError):
+        pass
+    return mapdata.auto_range(m, log=log) or (0.0, 1.0)
+
+
+def map_layout(data: dict | None, w: int, h: int, view: tuple | None = None, lo: float = 0.0, hi: float = 1.0,
+               log: bool = False, n_contours: int = 0) -> list[tuple]:
+    """A map's canvas as drawing steps: ("ppm", x, y, width, height, bytes) the heat map; ("line", ...) its contours;
+    the covers, the frame, the axes; the colour bar (its steps as filled rects, its numbers, the unit; white ticks at
+    the contours' levels)."""
+    from . import mapdata
+    d = data or {}
+    w, h = max(int(w), 160), max(int(h), 120)
+    m = map_of(d)
+    if m is None:
+        return [("text", w / 2, h / 2, NO_DATA, "center", GREY)]
+    view = view or mapdata.full_view(m)
+    x0, x1, y0, y1 = view
+    ml, mr, mt, mb = map_margins(w)
+    ops: list[tuple] = [("ppm", *map_ppm(m, view, w, h, lo, hi, log))]
+    sx, sy = (w - ml - mr) / (x1 - x0), (h - mt - mb) / (y1 - y0)
+
+    def px(x):
+        return ml + (x - x0) * sx
+
+    def py(y):
+        return h - mb - (y - y0) * sy
+    lv = mapdata.levels(lo, hi, n_contours, log) if n_contours else []
+    for c in mapdata.contours(m, lv):
+        ops.append(("line", [px(c[1]), py(c[2]), px(c[3]), py(c[4])], "#ffffff"))
+    ops += [("rect", 0, 0, w, mt, "", "white"), ("rect", 0, h - mb, w, h, "", "white"),
+            ("rect", 0, 0, ml, h, "", "white"), ("rect", w - mr, 0, w, h, "", "white"),
+            ("rect", ml, mt, w - mr, h - mb, FRAME, "")]
+    for v in ticks(x0, x1, X_TICKS):
+        ops.append(("text", px(v), h - mb + 6, tick_text(v, x1 - x0), "n", INK))
+    for v in ticks(y0, y1, Y_TICKS):
+        ops.append(("text", ml - 6, py(v), tick_text(v, y1 - y0), "e", INK))
+    ops.append(("text", (ml + w - mr) / 2, h - 4, str(d.get("x_label") or "x"), "s", INK))
+    ops.append(("text", 6, mt - 6, str(d.get("y_label") or "y"), "sw", INK))       # the y label, over its axis
+    bx, top, bot, n = w - mr + 18, mt, h - mb, 60                                    # the colour bar
+    for k in range(n):
+        ya = bot - (k + 1) * (bot - top) / n
+        c = mapdata.colour(k / (n - 1))
+        ops.append(("rect", bx, ya, bx + BAR_W, ya + (bot - top) / n + 1, "", c))
+    ops.append(("rect", bx, top, bx + BAR_W, bot, FRAME, ""))
+
+    def by(v):
+        return bot - (mapdata.norm(v, lo, hi, log) or 0) * (bot - top)
+    marks = [10 ** e for e in range(math.ceil(math.log10(lo)), math.floor(math.log10(hi)) + 1)] \
+        if log and lo > 0 else ticks(lo, hi, Y_TICKS)
+    for v in marks:
+        ops.append(("text", bx + BAR_W + 4, by(v), sig(v), "w", INK))
+    for v in lv:
+        ops.append(("rect", bx, by(v), bx + BAR_W, by(v) + 1, "", "white"))
+    if d.get("unit"):
+        ops.append(("text", bx + BAR_W / 2, top - 4, str(d["unit"]), "s", INK))
+    return ops
+
+
+def map_readout(data: dict, m: dict, xv: float, yv: float) -> str:
+    """The hover's line: "emission (nm) 449.75 · excitation (nm) 350 · 9999.31 counts" (the plot page's)."""
+    from . import mapdata
+    i, j = mapdata.nearest_cell(m, xv, yv)
+    v = m["z"][i][j]
+    unit = str(data.get("unit") or "")
+    return (f"{x_text(m['x'][j], str(data.get('x_label') or 'x'))} · {x_text(m['y'][i], str(data.get('y_label') or 'y'))}"
+            f" · {'no value' if v is None else sig(v) + (' ' + unit if unit else '')}")
 
 
 def layout(data: dict | None, w: int, h: int, view: tuple | None = None, hidden=(), marks=(),
@@ -546,6 +709,10 @@ def draw(canvas, ops: list[tuple], tag: str = "plot") -> None:
             canvas.create_polygon(op[1], op[2], op[1] - 4, op[2] - 7, op[1] + 4, op[2] - 7, fill=op[3], tags=tag)
         elif kind == "text":
             canvas.create_text(op[1], op[2], text=op[3], anchor=op[4], fill=op[5], tags=tag)
+        elif kind == "ppm":                          # a map's heat map: one image (kept: Tk shows it while held)
+            import tkinter as tk
+            canvas._labt_map = tk.PhotoImage(master=canvas, data=op[5], format="PPM")
+            canvas.create_image(op[1], op[2], image=canvas._labt_map, anchor="nw", tags=tag)
 
 
 class Window:
@@ -572,14 +739,30 @@ class Window:
         self.legend.pack(side="left")
         self.legend_key = None
         tk.Button(bar, text=RESET, command=self.reset).pack(side="left", padx=(12, 4))
-        tk.Button(bar, text=CLEAR, command=self.clear).pack(side="left")
+        self.clear_button = tk.Button(bar, text=CLEAR, command=self.clear)
+        self.clear_button.pack(side="left")
         self.threshold = tk.StringVar()
         self.threshold.trace_add("write", lambda *a: self.redraw())
+        self.map_bar = mb = tk.Frame(bar)                    # a map's tools, shown for a map (as the plot page's)
+        self.lo, self.hi, self.nlev = tk.StringVar(), tk.StringVar(), tk.StringVar(value=str(8))
+        self.log, self.contours = tk.BooleanVar(), tk.BooleanVar()
+        tk.Label(mb, text=COLOUR_SCALE).pack(side="left", padx=(12, 4))
+        tk.Entry(mb, textvariable=self.lo, width=9).pack(side="left")
+        tk.Label(mb, text="to").pack(side="left", padx=4)
+        tk.Entry(mb, textvariable=self.hi, width=9).pack(side="left")
+        tk.Button(mb, text=AUTO, command=self.auto).pack(side="left", padx=6)
+        tk.Checkbutton(mb, text=LOG, variable=self.log, command=self._log_changed).pack(side="left")
+        tk.Checkbutton(mb, text=CONTOURS, variable=self.contours, command=self.redraw).pack(side="left", padx=(6, 0))
+        tk.Entry(mb, textvariable=self.nlev, width=4).pack(side="left")
+        for var in (self.lo, self.hi, self.nlev):
+            var.trace_add("write", lambda *a: self.redraw())
+        self.mode = "series"
         self.canvas = tk.Canvas(root, background="white", highlightthickness=0, width=720, height=400,
                                 cursor="crosshair")
         self.canvas.pack(fill="both", expand=True, padx=14, pady=(4, 0))
-        tk.Label(root, text=HINT, fg="#777", anchor="w").pack(fill="x", padx=14)
-        cols = tk.Frame(root)
+        self.hint = tk.Label(root, text=HINT, fg="#777", anchor="w")
+        self.hint.pack(fill="x", padx=14)
+        self.cols = cols = tk.Frame(root)
         cols.pack(fill="x", padx=14, pady=(2, 0))
         mk = tk.Frame(cols)
         mk.pack(side="left", anchor="n", padx=(0, 30))
@@ -624,11 +807,70 @@ class Window:
     def series(self) -> list[dict]:
         return shown(series_of(self.data or {}), self.hidden)
 
+    def map(self) -> dict | None:
+        return map_of(self.data)
+
+    def margins(self) -> tuple | None:
+        return map_margins(self.size()[0]) if self.mode == "map" else None
+
     def view(self) -> tuple | None:
+        m = self.map()
+        if m is not None:
+            from . import mapdata
+            return self.zoom or mapdata.full_view(m)
         return self.zoom or full_view(self.series()) or full_view(shown(series_of(self.data or {})))
+
+    def _set_mode(self, mode: str):
+        """The tools of a map or of series, as the data are (the plot page's)."""
+        if mode == self.mode:
+            return
+        self.mode, self.zoom = mode, None
+        if mode == "map":
+            self.legend.pack_forget()
+            self.clear_button.pack_forget()
+            self.cols.pack_forget()
+            self.map_bar.pack(side="left")
+            self.hint.configure(text=MAP_HINT)
+        else:
+            self.map_bar.pack_forget()
+            self.legend.pack(side="left", before=self.legend.master.winfo_children()[1])
+            self.clear_button.pack(side="left")
+            self.cols.pack(fill="x", padx=14, pady=(2, 0), before=self.footer)
+            self.hint.configure(text=HINT)
+
+    def map_range(self) -> tuple[float, float]:
+        return map_range(self.map() or {"x": [0], "y": [0], "z": [[None]]}, self.lo.get(), self.hi.get(),
+                         self.log.get())
+
+    def auto(self):
+        """Auto: the colour scale's range, what is shown."""
+        from . import mapdata
+        m = self.map()
+        r = mapdata.auto_range(m, self.view(), self.log.get()) if m else None
+        if r:
+            self.lo.set(sig(r[0]))
+            self.hi.set(sig(r[1]))
+
+    def _log_changed(self):
+        self.lo.set("")                              # the range follows the data again, on the new scale
+        self.hi.set("")
+        self.redraw()
 
     def redraw(self):
         if self.done:
+            return
+        m = self.map()
+        self._set_mode("map" if m is not None else "series")
+        if m is not None:
+            w, h = self.size()
+            lo, hi = self.map_range()
+            try:
+                n = max(1, min(50, int(self.nlev.get()))) if self.contours.get() else 0
+            except ValueError:
+                n = 8 if self.contours.get() else 0
+            self.canvas.delete("hover")
+            draw(self.canvas, map_layout(self.data, w, h, view=self.view(), lo=lo, hi=hi, log=self.log.get(),
+                                         n_contours=n))
             return
         w, h = self.size()
         ser, v = self.series(), self.view()
@@ -676,9 +918,23 @@ class Window:
         c.delete("hover")
         w, h = self.size()
         v = self.view()
-        if self.drag is not None or v is None or not in_plot(e.x, e.y, w, h):
+        if self.drag is not None or v is None or not in_plot(e.x, e.y, w, h, self.margins()):
             return
         d = self.data or {}
+        m = self.map()
+        if m is not None:                            # a map: x, y and the value under the crosshair
+            ml, mr, mt, mb = self.margins()
+            _, _, ix, iy = to_px(v, w, h, self.margins())
+            c.create_line(e.x, mt, e.x, h - mb, fill="#333", dash=(3, 3), tags="hover")
+            c.create_line(ml, e.y, w - mr, e.y, fill="#333", dash=(3, 3), tags="hover")
+            text = map_readout(d, m, ix(e.x), iy(e.y))
+            right = e.x + 14 + 360 < w
+            t = c.create_text(e.x + 14 if right else e.x - 14, max(2, e.y - 26), text=text, fill=INK,
+                              anchor="nw" if right else "ne", tags="hover")
+            x1, y1, x2, y2 = c.bbox(t)
+            bg = c.create_rectangle(x1 - 5, y1 - 3, x2 + 5, y2 + 3, fill="white", outline="#bbb", tags="hover")
+            c.tag_lower(bg, t)
+            return
         px, py, ix, _ = to_px(v, w, h)
         lines = readout(self.series(), ix(e.x), str(d.get("x_label") or "nm"), str(d.get("unit") or ""))
         if not lines:
@@ -698,7 +954,7 @@ class Window:
 
     def _press(self, e):
         w, h = self.size()
-        self.drag = (e.x, e.y) if in_plot(e.x, e.y, w, h) and self.view() else None
+        self.drag = (e.x, e.y) if in_plot(e.x, e.y, w, h, self.margins()) and self.view() else None
         self.canvas.delete("hover")
 
     def _drag_to(self, e):
@@ -714,7 +970,7 @@ class Window:
             return
         w, h = self.size()
         v = self.view()
-        box = zoom_box(v, w, h, a, (e.x, e.y))
+        box = zoom_box(v, w, h, a, (e.x, e.y), self.margins())
         if box:
             self.zoom = box
             self.redraw()
@@ -730,7 +986,7 @@ class Window:
             self.last_click = None
             self.reset()
             return
-        m = mark_at(self.series(), v, w, h, *a)
+        m = mark_at(self.series(), v, w, h, *a) if self.mode == "series" else None   # a map has no marks
         if m:
             self.marks.append(m)
             self.last_click["marked"] = True
@@ -741,7 +997,7 @@ class Window:
         if v is None:
             return
         w, h = self.size()
-        self.zoom = zoom_wheel(v, w, h, e.x, e.y, closer)
+        self.zoom = zoom_wheel(v, w, h, e.x, e.y, closer, self.margins())
         self.redraw()
 
     # ---- collect() each second
