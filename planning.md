@@ -419,3 +419,20 @@ non-administrators (they never change it: it is the PC's).
 | Q2 | ~~Can every account read the shared Dropbox?~~ **Yes** (2026-12-15): a mounted network drive; SSH is for admins only, so users always read it from a desktop log-on. Still: its UNC path | `net use` at a PC |
 | Q3 | Admins in the roster too (the page's Admins for every PC), or each PC's own? Changing a policy still needs an elevated Administrator at the PC | Nicola |
 | Q4 | Several groups: most permissive (proposed) or the first listed? | Nicola |
+
+## 13. The session's firewall rule on every network (decided, Nicola, 2026-12-18; built in labt 2026.12.18.2)
+
+Found by innot at the tester (2026-12-17/18): its network is Public, and the setup's rule (`profile=domain,private`)
+never applied there, while the admin page's check said the rule was there. Windows' own question about pythonw.exe,
+cancelled, also adds a block rule for it, which wins over an allow rule. Asked whether to cover Public networks: yes.
+
+- The rule: TCP on the session's port, inbound, `profile=any`; on a setup's installation tied to its Python
+  (`<install>\python\pythonw.exe` for the shortcuts, `python.exe` for `<tool> session` typed in its shell), after
+  deleting every earlier inbound rule for those two programs (Windows' block rules among them). A rule for the program
+  also keeps Windows from asking. A pip install or a venv gets the rule for the port alone (a venv's python.exe only
+  starts the base Python). The setup (SecFirewall), `tls.firewall_commands` and the admin page give the same commands.
+- The check (`tls.firewall_status`, the admin page's For users): a rule of that name allowing the port, on every
+  network category the PC is on now, with no enabled block rule for those programs or the port; what stops users'
+  chats is said in words. netsh's words not read (another language): the check as before.
+- Stays in innot (not every PC needs it): asking for the rule again at each boot (its C: forgets it), its folders on
+  D:, its shortcut in the install folder (no write-filter support in labt, 2026-12-17).

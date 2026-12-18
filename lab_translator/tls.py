@@ -321,24 +321,157 @@ def server_context(cert: dict) -> ssl.SSLContext:
 
 
 # ---------------------------------------------------------------- Windows' firewall
-def firewall_command(rule: str, port: int) -> str:
-    """The one command an administrator runs once (the installers add the rule themselves)."""
-    return (f'netsh advfirewall firewall add rule name="{rule}" dir=in action=allow protocol=TCP '
-            f'localport={int(port)} profile=domain,private')
+# The session's rule (labt 2026.12.18.2, innot at the tester, 2026-12-17/18): on every network category, Public too
+# (a rule for domain and private networks never applied on a PC whose network Windows calls Public); on a setup's
+# installation, tied to its Python (pythonw.exe for the shortcuts, python.exe for `<tool> session` typed in its shell),
+# whose earlier inbound rules go first: a Cancel on Windows' own question about that program adds a block rule for it,
+# which wins over any allow rule. A rule for the program also keeps Windows from asking again.
+PROFILES = ("Domain", "Private", "Public")
 
 
-def firewall_rule_present(port: int, rules: tuple[str, ...]) -> bool | None:
-    """Windows: whether an inbound rule of these names allows the port (None: cannot tell, or not Windows)."""
+def setup_programs(executable: str | None = None, nt: bool | None = None) -> list[str]:
+    """A setup's installation (<install>\\python\\pythonw.exe with <install>\\bin): its two interpreters, the ones
+    the session runs on. Elsewhere [] (a pip install or a venv: a venv's python.exe only starts the base Python, so a
+    rule tied to it would not match; the rule is then for the port alone). `nt`: Windows or not (tests)."""
+    if not (os.name == "nt" if nt is None else nt):
+        return []
+    import sys
+    py = Path(executable or sys.executable).parent
+    if py.name.lower() != "python" or not (py.parent / "bin").is_dir():
+        return []
+    return [str(py / n) for n in ("pythonw.exe", "python.exe") if (py / n).exists()]
+
+
+def firewall_commands(rule: str, port: int, programs=()) -> list[str]:
+    """What an administrator runs (the installers do the same): earlier inbound rules for the programs, the rule of
+    this name, then the rule: TCP port, inbound, on every network category, for each program (or for the port)."""
+    out = [f'netsh advfirewall firewall delete rule name=all dir=in program="{p}"' for p in programs]
+    if programs:
+        out.append(f'netsh advfirewall firewall delete rule name="{rule}"')
+    add = f'netsh advfirewall firewall add rule name="{rule}" dir=in action=allow'
+    tail = f'protocol=TCP localport={int(port)} profile=any'
+    out += [f'{add} program="{p}" {tail}' for p in programs] or [f'{add} {tail}']
+    return out
+
+
+def firewall_command(rule: str, port: int, programs=()) -> str:
+    """The same as one line for a Command Prompt run as administrator (the installers add the rule themselves).
+    Without programs: the rule for the port alone, as before 2026.12.18.2 but on every network category."""
+    return " & ".join(firewall_commands(rule, port, programs))
+
+
+def _port_in(port: int, text: str) -> bool:
+    # the port as a number of its own (ls6t's audit, 3 Dec: '8643' in '18643' counted); a range "8000-9000" too
+    for part in re.split(r"[,\s]+", text or ""):
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if m and int(m.group(1)) <= int(port) <= int(m.group(2) or m.group(1)):
+            return True
+    return False
+
+
+def firewall_rules(text: str) -> list[dict]:
+    """`netsh advfirewall firewall show rule ... verbose`, one dict per rule, its keys in lower case ("rule name",
+    "enabled", "profiles", "localport", "program", "action", ...). [] when the text is not netsh's (or another
+    language's)."""
+    rules, cur = [], None
+    for line in (text or "").splitlines():
+        m = re.match(r"^([A-Za-z][A-Za-z ]*?):\s*(.*)$", line.strip())
+        if not m:
+            continue
+        key, val = m.group(1).strip().lower(), m.group(2).strip()
+        if key == "rule name":
+            cur = {"rule name": val}
+            rules.append(cur)
+        elif cur is not None:
+            cur[key] = val
+    return rules
+
+
+def current_profiles(text: str) -> list[str]:
+    """`netsh advfirewall show currentprofile`: the categories of the networks this PC is on now (one heading each)."""
+    found = re.findall(r"^\s*(Domain|Private|Public) Profile Settings", text or "", re.M | re.I)
+    return [p for p in PROFILES if p.lower() in {f.lower() for f in found}]
+
+
+def firewall_status_of(rules: list[dict], current: list[str], port: int, names, programs=()) -> dict:
+    """From netsh's rules and the current categories: whether an enabled rule of these names allows the port
+    ("rule"), on which categories ("profiles"), whether that covers every network the PC is on now ("covers": None
+    when the categories are unknown), and the enabled block rules that win over it ("blocked": for the programs, or
+    for the port)."""
+    names = {n.lower() for n in names}
+    fold = lambda x: str(x).replace("/", "\\").casefold()           # noqa: E731 (Windows: case ignored)
+    progs = {fold(p) for p in programs}
+    yes = lambda r, k, v: (r.get(k) or "").lower() == v                                          # noqa: E731
+    allow = [r for r in rules if r["rule name"].lower() in names and yes(r, "enabled", "yes")
+             and yes(r, "action", "allow") and _port_in(port, r.get("localport", ""))]
+    prof = set()
+    for r in allow:
+        v = (r.get("profiles") or "").lower()
+        prof |= set(PROFILES) if v == "any" else {p for p in PROFILES if p.lower() in v}
+
+    def wins(r):                        # an enabled block rule for one of the programs, or for the port (any program)
+        if not (yes(r, "enabled", "yes") and yes(r, "action", "block")):
+            return False
+        prog = r.get("program", "")
+        if prog and prog.lower() != "any":
+            return fold(prog) in progs
+        return _port_in(port, r.get("localport", ""))
+    blocked = sorted({r["rule name"] for r in rules if wins(r)})
+    return {"rule": bool(allow), "profiles": [p for p in PROFILES if p in prof], "current": list(current),
+            "covers": (set(current) <= prof) if current else None, "blocked": blocked}
+
+
+def _netsh(*args: str) -> str | None:
+    try:
+        r = subprocess.run(["netsh", *args], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def firewall_status(port: int, names, programs=()) -> dict | None:
+    """Windows: firewall_status_of this PC's inbound rules and networks (None: not Windows, or netsh's words not
+    read)."""
     if os.name != "nt":
         return None
-    for name in rules:
+    rules = firewall_rules(_netsh("advfirewall", "firewall", "show", "rule", "name=all", "dir=in", "verbose") or "")
+    if not rules:
+        return None
+    return firewall_status_of(rules, current_profiles(_netsh("advfirewall", "show", "currentprofile") or ""),
+                              port, names, programs)
+
+
+def firewall_problem(st: dict | None) -> str:
+    """What stops users' chats, in words ("" when nothing seen, or unknown)."""
+    if not st:
+        return ""
+    if st["blocked"]:
+        return "a block rule wins over the port's rule: " + ", ".join(st["blocked"])
+    if not st["rule"]:
+        return "no firewall rule allows the port"
+    if st["covers"] is False:
+        return (f"the firewall rule allows the port on {', '.join(st['profiles']) or 'no'} networks, and this PC is "
+                f"on a {', '.join(st['current'])} network")
+    return ""
+
+
+def firewall_rule_present(port: int, rules: tuple[str, ...], programs=()) -> bool | None:
+    """Windows: whether an inbound rule of these names allows the port on the networks this PC is on now, with no
+    block rule winning over it (None: cannot tell, or not Windows). Before 2026.12.18.2 a rule for domain and
+    private networks counted on a Public network too (innot's tester)."""
+    if os.name != "nt":
+        return None
+    st = firewall_status(port, rules, programs)
+    if st is not None:
+        return not firewall_problem(st)
+    for name in rules:                  # netsh's words not read (another language): the rule's name and port only
         try:
             r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
                                capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError):
             return None
-        # the port as a number of its own (ls6t's audit, 3 Dec: '8643' in '18643' counted)
         if r.returncode == 0 and re.search(rf"(?<!\d){int(port)}(?!\d)", r.stdout or ""):
             return True
     return False

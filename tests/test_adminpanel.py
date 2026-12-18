@@ -162,6 +162,31 @@ def test_the_address_users_reach_this_pc_at(local, fac):
     assert fac.address() is None and local.state()["for_users"]["host"] == tls.line_host()
 
 
+def test_for_users_says_what_the_firewall_stops(local, fac, monkeypatch):
+    """innot's tester (labt 2026.12.18.2): the rule was there, for domain and private networks, and the PC's network
+    is Public: the page said nothing. It now says what stops users' chats, with the commands that fix it."""
+    from lab_translator import tls
+    tls.ensure_cert(fac.tls_dir(), "fake")
+    progs = [r"D:\fake\python\pythonw.exe", r"D:\fake\python\python.exe"]
+    seen = []
+    monkeypatch.setattr(tls, "setup_programs", lambda: progs)
+
+    def status(port, names, programs):
+        seen.append((port, names, programs))
+        return {"rule": True, "profiles": ["Domain", "Private"], "current": ["Public"], "covers": False, "blocked": []}
+    monkeypatch.setattr(tls, "firewall_status", status)
+    fu = local.state()["for_users"]
+    assert seen == [(fac.inst.port, ("fake session",), progs)]
+    assert fu["firewall"] is False and "this PC is on a Public network" in fu["firewall_note"]
+    assert fu["firewall_command"] == tls.firewall_command("fake session", seen[0][0], progs)
+    assert "profile=any" in fu["firewall_command"] and 'program="D:\\fake\\python\\pythonw.exe"' in fu[
+        "firewall_command"]
+    local._for_users_cache = None
+    monkeypatch.setattr(tls, "firewall_status", lambda port, names, programs: None)   # netsh's words unread
+    monkeypatch.setattr(tls, "firewall_rule_present", lambda port, names: None)
+    assert local.state()["for_users"]["firewall"] is None
+
+
 def test_a_bad_address_in_the_policy_is_an_error(fac):
     pol, _ = fac.load_policy()
     assert fac.check_policy({**pol, "address": "pc lab"}, fac.inst.profile())[0].startswith("address: ")

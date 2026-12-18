@@ -3,6 +3,7 @@ import datetime as dt
 import socket
 import ssl
 import threading
+from pathlib import Path
 
 from lab_translator import tls
 
@@ -61,6 +62,86 @@ def test_line_host():
 def test_firewall_command():
     assert 'localport=8873' in tls.firewall_command("dsxt session", 8873)
     assert tls.firewall_rule_present(8873, ("x",)) in (None, False, True)
+
+
+def _rule(name, profiles="Domain,Private,Public", port="8933", program=None, action="Allow", enabled="Yes",
+          protocol="TCP"):
+    # `netsh advfirewall firewall show rule name=all dir=in verbose`, one rule as Windows prints it
+    return "\n".join(["", f"Rule Name:                            {name}", "-" * 70,
+                      "Description:                          ", f"Enabled:                              {enabled}",
+                      "Direction:                            In", f"Profiles:                             {profiles}",
+                      "Grouping:                             ", "LocalIP:                              Any",
+                      "RemoteIP:                             Any", f"Protocol:                             {protocol}",
+                      f"LocalPort:                            {port}", "RemotePort:                           Any",
+                      "Edge traversal:                       No"]
+                     + ([f"Program:                              {program}"] if program else [])
+                     + ["InterfaceTypes:                       Any", "Security:                             NotRequired",
+                        "Rule source:                          Local Setting",
+                        f"Action:                               {action}", ""])
+
+
+PW = r"D:\innot\python\pythonw.exe"
+PUBLIC = "\nPublic Profile Settings: \n" + "-" * 70 + "\nState                                 ON\nOk.\n"
+
+
+def test_the_firewall_rule_on_the_network_the_pc_is_on():
+    """innot's tester, 2026-12-17/18 (labt 2026.12.18.2): its network is Public, and the setup's rule was for domain
+    and private networks; Windows' question about pythonw.exe, cancelled, added a block rule for it."""
+    assert tls.current_profiles(PUBLIC) == ["Public"]
+    assert tls.current_profiles("Domain Profile Settings:\nx\nPrivate Profile Settings:\n") == ["Domain", "Private"]
+    names = ("innot session",)
+    old = tls.firewall_rules(_rule("innot session", "Domain,Private") + _rule("Core Networking", port="Any") + "Ok.\n")
+    assert [r["rule name"] for r in old] == ["innot session", "Core Networking"]
+    st = tls.firewall_status_of(old, ["Public"], 8933, names, [PW])
+    assert st == {"rule": True, "profiles": ["Domain", "Private"], "current": ["Public"], "covers": False,
+                  "blocked": []}
+    assert tls.firewall_problem(st) == ("the firewall rule allows the port on Domain, Private networks, and this PC "
+                                        "is on a Public network")
+    new = tls.firewall_rules(_rule("innot session", program=PW))
+    assert tls.firewall_problem(tls.firewall_status_of(new, ["Public"], 8933, names, [PW])) == ""
+    assert tls.firewall_status_of(new, [], 8933, names, [PW])["covers"] is None          # categories unread
+    cancelled = new + tls.firewall_rules(_rule("pythonw.exe", "Public", "Any", PW.upper(), "Block", protocol="UDP"))
+    assert tls.firewall_problem(tls.firewall_status_of(cancelled, ["Public"], 8933, names, [PW])) == (
+        "a block rule wins over the port's rule: pythonw.exe")
+    other = new + tls.firewall_rules(_rule("x", "Public", "Any", r"C:\x.exe", "Block")
+                                     + _rule("y", port="18933", action="Block")
+                                     + _rule("z", action="Block", enabled="No"))
+    assert tls.firewall_status_of(other, ["Public"], 8933, names, [PW])["blocked"] == []
+    assert tls.firewall_status_of(new + tls.firewall_rules(_rule("w", port="8900-8999", action="Block")),
+                                  ["Domain"], 8933, names, [PW])["blocked"] == ["w"]
+    assert tls.firewall_problem(tls.firewall_status_of(old, ["Domain"], 18933, names)) == (
+        "no firewall rule allows the port")
+    assert tls.firewall_rules("Nom de la règle: x\n") == [] and tls.firewall_problem(None) == ""
+
+
+def test_the_firewall_commands_and_the_template_s_setup_agree():
+    """The setup's section adds what an administrator would type from the admin page: earlier inbound rules for the
+    setup's Python, the rule of that name, then the rule for each interpreter on every network category."""
+    progs = [r"$INSTDIR\python\pythonw.exe", r"$INSTDIR\python\python.exe"]
+    cmds = tls.firewall_commands("{{ tool }} session", 8933, progs)
+    assert cmds[0] == f'netsh advfirewall firewall delete rule name=all dir=in program="{progs[0]}"'
+    assert all("profile=any" in c for c in cmds[3:]) and len(cmds) == 5
+    assert tls.firewall_command("x", 1, progs) == " & ".join(tls.firewall_commands("x", 1, progs))
+    assert tls.firewall_commands("x", 1) == ['netsh advfirewall firewall add rule name="x" dir=in action=allow '
+                                             'protocol=TCP localport=1 profile=any']
+    nsi = (Path(__file__).parents[1] / "template" / "project" / "installer" / "{{ tool }}.nsi.jinja").read_text(
+        encoding="utf-8")
+    section = nsi[nsi.index("SecFirewall\n"):nsi.index("SectionEnd", nsi.index("SecFirewall\n"))]
+    found = [ln.split("'")[1] for ln in section.splitlines() if "nsExec::ExecToLog" in ln]
+    assert found == [c.replace("8933", "{{ port }}") for c in cmds]
+    assert "domain,private" not in nsi
+
+
+def test_setup_programs(tmp_path):
+    inst = tmp_path / "innot"
+    (inst / "bin").mkdir(parents=True)
+    (inst / "python").mkdir()
+    for n in ("pythonw.exe", "python.exe"):
+        (inst / "python" / n).write_text("", encoding="utf-8")
+    assert tls.setup_programs(str(inst / "python" / "python.exe"), nt=True) == [str(inst / "python" / n)
+                                                                               for n in ("pythonw.exe", "python.exe")]
+    assert tls.setup_programs(str(tmp_path / "venv" / "Scripts" / "python.exe"), nt=True) == []
+    assert tls.setup_programs(str(inst / "python" / "python.exe"), nt=False) == []
 
 
 def test_a_tls_server_serves_it_and_the_fingerprint_matches(tmp_path):

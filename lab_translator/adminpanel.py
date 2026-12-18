@@ -98,8 +98,14 @@ class Local:
         res = {"address": f"{tls.url_host(host)}:{port}", "host": host, "given": given or "",
                "auto": tls.line_host(), "in_cert": host in (info.get("dns") or []) + (info.get("ips") or []),
                "fingerprint": tls.short_fingerprint(fp),
-               "fingerprint_full": fp, "client": CLIENT, "firewall": tls.firewall_rule_present(port, rules),
-               "firewall_command": tls.firewall_command(rules[0], port)}
+               "fingerprint_full": fp, "client": CLIENT}
+        # the rule on the networks this PC is on now, no block rule winning (labt 2026.12.18.2: a rule for domain
+        # and private networks used to count on innot's Public network); netsh's words unread: the old check
+        progs = tls.setup_programs()
+        st = tls.firewall_status(port, rules, progs)
+        res["firewall"] = (not tls.firewall_problem(st)) if st is not None else tls.firewall_rule_present(port, rules)
+        res["firewall_note"] = tls.firewall_problem(st) or "no firewall rule allows the port"
+        res["firewall_command"] = tls.firewall_command(rules[0], port, progs)
         self._for_users_cache = (sig, now, res)
         return dict(res)
 
@@ -509,7 +515,7 @@ function render(){
     S.usage.map(r=>`<tr><td>${esc(r.type)}</td><td>${esc(r.user)}</td><td>${esc(r.request||"")}</td><td>${esc(r.start)}</td><td>${esc(r.end)}</td><td class="n">${r.minutes??""}</td><td class="n">${r.acquisition_s??""}</td>${S.usage_columns.map(c=>`<td class="n">${r[c]??""}</td>`).join("")}<td>${esc((r.kinds||[]).join(", "))}</td><td>${esc(r.outcome)}</td></tr>`).join("")+
     `</table></div><p class="tag">${S.usage_total} lines${S.usage_total>S.usage.length?" (the newest "+S.usage.length+" shown; the CSV has all)":""}</p></section>`;
   const fu=S.for_users;
-  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.in_cert===false?` · <span class="err">the certificate does not list ${esc(fu.host)} yet: the next session adds it</span>`:""}${fu.firewall===false?` · <span class="err">no firewall rule allows the port: ${esc(fu.firewall_command)}</span>`:""}.</p>
+  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.in_cert===false?` · <span class="err">the certificate does not list ${esc(fu.host)} yet: the next session adds it</span>`:""}${fu.firewall===false?` · <span class="err">${esc(fu.firewall_note||"no firewall rule allows the port")}; in a Command Prompt run as administrator: ${esc(fu.firewall_command)}</span>`:""}.</p>
    <p>The address users' computers reach this PC at: <input type="text" id="addr" value="${esc(fu.given)}" placeholder="${esc(fu.auto)}" ${ro}> ${w.write?`<button id="saveAddr">Save</button>`:""}
    <span class="tag">a host name or an IP; empty: this PC's own name (${esc(fu.auto)}). Set it when that name does not route from users' computers.</span></p>`:`<p class="tag">No session certificate yet: \`__TOOL__ admin init\` makes it.</p>`)+`</section>`;
   h+=`<section><h2>Changes</h2><table>`+S.changes.map(c=>`<tr><td>${esc(c.time)}</td><td>${esc(c.by)}</td><td>${esc(c.change)}</td></tr>`).join("")+`</table></section>`;
