@@ -31,9 +31,9 @@ def test_spawn_detached_runs_in_its_own_process_with_its_log(tmp_path):
     how = procs.spawn_detached([sys.executable, "-c", "import os, sys; open('done', 'w').write(str(os.getpid())); "
                                 "print('to the log'); sys.stdout.flush()"], tmp_path, pythonpath=ROOT)
     assert how.startswith("detached")
-    assert wait_for(lambda: (tmp_path / "done").exists() and (tmp_path / "done").read_text())
-    assert int((tmp_path / "done").read_text()) != os.getpid()
-    assert wait_for(lambda: "to the log" in (tmp_path / "runner.log").read_text())
+    assert wait_for(lambda: (tmp_path / "done").exists() and (tmp_path / "done").read_text(encoding="utf-8"))
+    assert int((tmp_path / "done").read_text(encoding="utf-8")) != os.getpid()
+    assert wait_for(lambda: "to the log" in (tmp_path / "runner.log").read_text(encoding="utf-8"))
 
 
 # ---- the Windows setup's helpers (the registry parts run on Windows only)
@@ -52,7 +52,7 @@ def test_log_check_and_exit_code(tmp_path, capsys):
     log.warn("something to read")
     assert W.exit_code(True, log) == W.WARNINGS and W.exit_code(False, log) == W.FAILED
     assert not W.check_imports(["json", "no_such_module_here"], log)
-    text = (tmp_path / "setup.log").read_text()
+    text = (tmp_path / "setup.log").read_text(encoding="utf-8")
     assert "WARNING: something to read" in text and "FAILED: no_such_module_here" in text
 
 
@@ -74,7 +74,7 @@ def test_the_claude_app_s_entry_over_ssh(tmp_path, monkeypatch):
     assert "ssh -T -x -o BatchMode=yes me@pc 'demot instrument'" in text and "Start the bridge first." in text
     assert '"command": "demot-mcp"' in text
     log = W.Log()
-    assert W.write_connect(tmp_path / "x", text, log).read_text() == text
+    assert W.write_connect(tmp_path / "x", text, log).read_text(encoding="utf-8") == text
     monkeypatch.setattr("socket.getfqdn", lambda: "pc")
     monkeypatch.setattr("socket.gethostname", lambda: "pc-short")
     assert W.this_host() == "pc-short"
@@ -86,7 +86,7 @@ def test_the_claude_app_s_entry_over_ssh(tmp_path, monkeypatch):
 def test_precompile_and_tk(tmp_path, capsys):
     site = tmp_path / "python" / "Lib" / "site-packages"
     (site / "pkg").mkdir(parents=True)
-    (site / "pkg" / "m.py").write_text("x = 1\n")
+    (site / "pkg" / "m.py").write_text("x = 1\n", encoding="utf-8")
     W.precompile(tmp_path / "python" / "python.exe", W.Log())
     assert list((site / "pkg" / "__pycache__").glob("m.*.pyc"))
     log = W.Log()
@@ -142,7 +142,7 @@ def test_another_process_holds_it_until_it_ends(tmp_path):
         p.kill()
         p.wait()
     # the process ended (killed: no release): the system freed its lock, its record is no holder
-    assert json.loads(path.read_text())["request"] == "other-request"
+    assert json.loads(path.read_text(encoding="utf-8"))["request"] == "other-request"
     assert wait_for(lambda: InstrumentLock(path).holder() is None)
     lk = InstrumentLock(path)
     assert lk.take("mine") is None
@@ -155,7 +155,7 @@ def test_a_record_with_a_living_pid_but_no_lock_is_no_holder(tmp_path):
     the operating-system lock owns the instrument, whatever the record's pid."""
     path = tmp_path / "lock.json"
     path.write_text(json.dumps({"request": "old", "pid": os.getpid(), "pid_started": procs.started_at(),
-                                "since_at": time.time()}))           # a pid alive now (this very process)
+                                "since_at": time.time()}), encoding="utf-8")           # a pid alive now (this very process)
     lk = InstrumentLock(path)
     assert lk.holder() is None and lk.take("new") is None
     lk.release("new")
@@ -226,10 +226,10 @@ def test_stop_and_the_heartbeat(store_):
     assert not R.runner_alive(f)
     R.heartbeat(f)
     assert R.runner_alive(f)
-    hb = json.loads((f / "runner.json").read_text())
-    (f / "runner.json").write_text(json.dumps({**hb, "pid_started": hb["pid_started"] - 3600}))
+    hb = json.loads((f / "runner.json").read_text(encoding="utf-8"))
+    (f / "runner.json").write_text(json.dumps({**hb, "pid_started": hb["pid_started"] - 3600}), encoding="utf-8")
     assert not R.runner_alive(f)                                      # the pid, but another process
-    (f / "runner.json").write_text(json.dumps({**hb, "time": time.time() - 120}))
+    (f / "runner.json").write_text(json.dumps({**hb, "time": time.time() - 120}), encoding="utf-8")
     assert not R.runner_alive(f)                                      # no heartbeat for too long
 
 

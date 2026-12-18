@@ -19,5 +19,5 @@ def test_files_shared_through_live_are_written_whole(tmp_path):
     p = tmp_path / "live" / "background_reference.spa"
     store.write_bytes(p, b"\x00\x01" * 1000)
     store.write_text(tmp_path / "live" / "state.txt", "done")
-    assert p.read_bytes() == b"\x00\x01" * 1000 and (tmp_path / "live" / "state.txt").read_text() == "done"
+    assert p.read_bytes() == b"\x00\x01" * 1000 and (tmp_path / "live" / "state.txt").read_text(encoding="utf-8") == "done"
     assert [x.name for x in (tmp_path / "live").iterdir() if x.name.endswith(".tmp")] == []

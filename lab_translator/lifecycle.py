@@ -49,7 +49,7 @@ class Lifecycle:
     def request_exit(self) -> Path:
         """What the setup does (and tests): write the file now."""
         p = self.exit_file()
-        p.write_text(str(time.time()))
+        p.write_text(str(time.time()), encoding="utf-8")
         return p
 
     def exit_requested(self, since: float = STARTED) -> bool:

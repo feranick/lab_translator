@@ -150,7 +150,7 @@ def test_shipped_tools_before_the_first_pairing(home, monkeypatch):
     # labt ships no instrument's list since 2026.12.10.5: the mechanism, with a list of its own (a source tree's)
     shipped = home.parent / "client_tools"
     shipped.mkdir()
-    (shipped / "fake.json").write_text(json.dumps([{"name": "study_format"}, {"name": "laser_check"}]))
+    (shipped / "fake.json").write_text(json.dumps([{"name": "study_format"}, {"name": "laser_check"}]), encoding="utf-8")
     monkeypatch.setattr(C, "SHIPPED", shipped)
     monkeypatch.setattr(C, "NAME", "fake")
     names = [t["name"] for t in C.Client().tools()]
@@ -160,7 +160,7 @@ def test_shipped_tools_before_the_first_pairing(home, monkeypatch):
 def test_pins_of_phnts_own_client_are_kept(home, monkeypatch):
     old = home / ".phnt-client"
     old.mkdir(parents=True)
-    (old / "pins.json").write_text(json.dumps({"sem-pc:8773": "AB" * 32}))
+    (old / "pins.json").write_text(json.dumps({"sem-pc:8773": "AB" * 32}), encoding="utf-8")
     monkeypatch.setattr(C, "NAME", "phnt")
     assert C.Client().pins == {"sem-pc:8773": "AB" * 32}
 

@@ -34,8 +34,8 @@ def inst(tmp_path, monkeypatch):
 def fac(inst, monkeypatch):
     """A facility folder made by `admin init`, as its owner (an admin on Linux/macOS: the folder's owner)."""
     f = F.Facility(inst)
-    (inst.home() / "calibration.json").write_text("{}")
-    (inst.home() / "profile.json").write_text("{}")
+    (inst.home() / "calibration.json").write_text("{}", encoding="utf-8")
+    (inst.home() / "profile.json").write_text("{}", encoding="utf-8")
     f.init()
     return f
 
@@ -81,7 +81,7 @@ def sess2(tmp_path, monkeypatch):
                    kinds=("image",), default_kinds=("image",))
     i.state = state
     f = F.Facility(i)
-    (home / "profile.json").write_text("{}")
+    (home / "profile.json").write_text("{}", encoding="utf-8")
     f.init()
 
     def other_format() -> dict:

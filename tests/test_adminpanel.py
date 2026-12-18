@@ -204,7 +204,7 @@ def test_every_account_that_starts_a_session_is_seen_at_once(local, fac, inst, m
     monkeypatch.setenv("FAKE_ACCESS", "user")
     with pytest.raises(sessions.Refused, match="not allowed"):        # the defaults' allowed: off, as made
         sessions.Session(fac, serve=False)
-    rec = json.loads(fac.seen_path(me).read_text())
+    rec = json.loads(fac.seen_path(me).read_text(encoding="utf-8"))
     assert rec["refused"] == 1 and rec["sessions"] == 0 and "not allowed" in rec["last_refused"]["why"]
     monkeypatch.delenv("FAKE_ACCESS")
     assert local.act("set_defaults", {"defaults": {"allowed": True, "kinds": ["image", "focus"]}})["ok"]

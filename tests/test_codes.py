@@ -42,7 +42,7 @@ def test_a_new_code_replaces_the_previous(c):
 def test_only_the_hash_is_kept(tmp_path):
     f = tmp_path / "p.json"
     code = codes.Codes(f).new()
-    assert code not in f.read_text()
+    assert code not in f.read_text(encoding="utf-8")
 
 
 def test_two_processes_share_the_file(tmp_path):
@@ -57,7 +57,7 @@ def test_stale_lock_is_taken(tmp_path):
     import time
     f = tmp_path / "p.json"
     lk = tmp_path / "p.json.lock"
-    lk.write_text("")
+    lk.write_text("", encoding="utf-8")
     old = time.time() - 60
     os.utime(lk, (old, old))
     assert codes.Codes(f).new()

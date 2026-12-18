@@ -131,7 +131,7 @@ def test_single_texts_show_the_bridge_the_rows_and_the_request():
 
 def test_bridge_line_and_log_tail(tmp_path):
     assert sessionui.bridge_line(None) == "starting" and sessionui.bridge_line({"state": "stopped"}) == "stopped"
-    (tmp_path / "bridge.log").write_text("".join(f"line {i}\n" for i in range(10)))
+    (tmp_path / "bridge.log").write_text("".join(f"line {i}\n" for i in range(10)), encoding="utf-8")
     assert sessionui.log_tail(tmp_path) == [f"line {i}" for i in range(4, 10)]
     assert sessionui.log_tail(tmp_path / "none") == []
 

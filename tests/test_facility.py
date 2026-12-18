@@ -86,12 +86,12 @@ def test_only_an_admin_saves(fac, monkeypatch):
 
 def test_a_broken_policy_refuses_users_and_is_not_cached(fac, monkeypatch):
     p = fac.policy_path()
-    good = p.read_text()
-    p.write_text("{ broken")
+    good = p.read_text(encoding="utf-8")
+    p.write_text("{ broken", encoding="utf-8")
     as_user(monkeypatch)
     r = fac.for_request({"a": {"kind": "image"}})
     assert "cannot be read" in r["errors"][0] and r["errors"][-1].endswith(F.ASK)
-    p.write_text(good)
+    p.write_text(good, encoding="utf-8")
     os.utime(p, None)
     assert fac.load_policy()[0] is not None
 
@@ -158,8 +158,8 @@ def test_acl_plan_order_and_a_fake_run(fac, inst):
 def test_migrate_live_moves_the_running_files(fac, inst):
     root = inst.state["facility"]
     (root / "live" / "calibration.json").unlink()               # init put the account's in live\ (labt .17)
-    (root / "calibration.json").write_text("{}")
-    (root / "sim_calibration.json").write_text("{}")
+    (root / "calibration.json").write_text("{}", encoding="utf-8")
+    (root / "sim_calibration.json").write_text("{}", encoding="utf-8")
     (root / "panel" / "tls").mkdir(parents=True)
     moved = fac.migrate_live()
     assert set(moved) >= {"calibration.json", "sim_calibration.json", "tls"}
@@ -170,7 +170,7 @@ def test_the_policy_files_are_read_only_for_others(fac):
     if os.name == "nt":
         pytest.skip("icacls")
     assert oct(fac.policy_path().stat().st_mode & 0o777) == "0o644"
-    assert json.loads(fac.policy_path().read_text())["updated_by"] == F.current_user()
+    assert json.loads(fac.policy_path().read_text(encoding="utf-8"))["updated_by"] == F.current_user()
 
 
 def test_a_limit_of_zero_means_none(inst, monkeypatch):
@@ -191,14 +191,14 @@ def test_a_limit_of_zero_means_none(inst, monkeypatch):
 def test_init_puts_the_accounts_live_files_in_live(inst):
     """ls6t (2026-12-09): its learned corrections, written while it runs, exist only in the account's folder; `admin
     init` dropped them (live names were skipped, then moved only from the facility root)."""
-    (inst.home() / "calibration.json").write_text('{"learned": 1}')
+    (inst.home() / "calibration.json").write_text('{"learned": 1}', encoding="utf-8")
     out = F.Facility(inst).init()
     live = inst.state["facility"] / "live" / "calibration.json"
-    assert json.loads(live.read_text()) == {"learned": 1} and out["copied_to_live"] == 1
+    assert json.loads(live.read_text(encoding="utf-8")) == {"learned": 1} and out["copied_to_live"] == 1
     assert not (inst.state["facility"] / "calibration.json").exists()           # not in the root
-    (inst.home() / "calibration.json").write_text('{"learned": 2}')
+    (inst.home() / "calibration.json").write_text('{"learned": 2}', encoding="utf-8")
     F.Facility(inst).init()                                                      # again: nothing overwritten
-    assert json.loads(live.read_text()) == {"learned": 1}
+    assert json.loads(live.read_text(encoding="utf-8")) == {"learned": 1}
 
 
 def test_live_names_as_patterns_with_exclusions(inst, tmp_path):
@@ -206,10 +206,10 @@ def test_live_names_as_patterns_with_exclusions(inst, tmp_path):
     from dataclasses import replace
     home = inst.home()
     for n in ("xcal.json", "laser_log.jsonl", "profile.json", "notes.txt"):
-        (home / n).write_text("{}")
+        (home / n).write_text("{}", encoding="utf-8")
     (home / "bridge").mkdir()
-    (home / "bridge" / "heartbeat.json").write_text("{}")
-    (home / "sim_xcal.json").write_text("{}")
+    (home / "bridge" / "heartbeat.json").write_text("{}", encoding="utf-8")
+    (home / "sim_xcal.json").write_text("{}", encoding="utf-8")
     i = replace(inst, live_names=("*.json", "*.jsonl", "bridge"), live_exclude=("notes*",),
                 profile_path=lambda: home / "profile.json")
     fac = F.Facility(i)
@@ -230,7 +230,7 @@ def test_migrate_live_moves_by_pattern_and_leaves_the_policy(inst):
     fac = F.Facility(i)
     fac.init()
     root = inst.state["facility"]
-    (root / "spot.json").write_text("{}")                       # left in the root by an older translator
+    (root / "spot.json").write_text("{}", encoding="utf-8")                       # left in the root by an older translator
     moved = fac.migrate_live()
     assert "spot.json" in moved and (root / "live" / "spot.json").exists()
     assert (root / "policy.json").exists() and (root / "facility.json").exists()
@@ -243,8 +243,8 @@ def test_labts_own_live_names_are_live_and_not_carried(inst):
         assert fac.is_live(n), n
     for n in ("policy.json", "facility.json", "session_end.json", "usage", "tls", "live"):
         assert not fac.is_live(n), n
-    (inst.home() / "instrument.lock").write_text("old")
-    (inst.home() / "session.json").write_text("{}")
+    (inst.home() / "instrument.lock").write_text("old", encoding="utf-8")
+    (inst.home() / "session.json").write_text("{}", encoding="utf-8")
     fac.init()
     live = inst.state["facility"] / "live"
     assert not (live / "instrument.lock").exists() and not (live / "session.json").exists()   # never carried

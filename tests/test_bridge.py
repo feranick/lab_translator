@@ -58,7 +58,7 @@ def test_a_call_is_answered_and_the_heartbeat_says_how_things_are(served):
     hb = c.heartbeat()
     assert hb["tool"] == "fakt" and hb["version"] == "1.0" and hb["state"] == "idle" and hb["handled"] == 2
     assert hb["instrument"] == {"reachable": True, "why": "the fake answers"}
-    log = (b.dir / "bridge.log").read_text()
+    log = (b.dir / "bridge.log").read_text(encoding="utf-8")
     assert " status ok " in log and " collect ok " in log
     assert not list(b.dir.glob("cmd_*")) and not list(b.dir.glob("res_*"))           # nothing left behind
 
@@ -394,7 +394,7 @@ def test_the_task_s_folder_is_made_before_the_task(monkeypatch, tmp_path):
     monkeypatch.setattr(W, "run_powershell", lambda script, timeout_s=60.0: (sent.append(script), (True, "Ready"))[1])
     exe = tmp_path / "install" / "bin" / "pythonw.exe"
     exe.parent.mkdir(parents=True)
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     home = tmp_path / "Users" / "someone" / "instront"
     assert not home.exists()
     assert W.start_in_desktop("instront bridge", exe, "-m instron_translator.cli bridge", workdir=home)
@@ -403,7 +403,7 @@ def test_the_task_s_folder_is_made_before_the_task(monkeypatch, tmp_path):
     assert W.register_at_logon("instront session", exe, "", workdir=other) and other.is_dir()
     assert f"-WorkingDirectory {W._ps(other)}" in sent[-1]
     blocked = tmp_path / "a_file"
-    blocked.write_text("")                                   # a folder cannot be made under a file
+    blocked.write_text("", encoding="utf-8")                                   # a folder cannot be made under a file
     log = W.Log()
     assert W.start_in_desktop("instront bridge", exe, "", workdir=blocked / "instront", log=log)
     assert f"-WorkingDirectory {W._ps(exe.parent)}" in sent[-1]           # the install folder instead
@@ -418,8 +418,8 @@ def test_an_installed_setup_on_the_path_connects_as_tool_mcp(tmp_path):
     (inst / "python").mkdir(parents=True)
     (inst / "bin").mkdir()
     py = inst / "python" / "python.exe"
-    py.write_text("")
-    (inst / "bin" / "demot-mcp.cmd").write_text("")
+    py.write_text("", encoding="utf-8")
+    (inst / "bin" / "demot-mcp.cmd").write_text("", encoding="utf-8")
     on = os.pathsep.join(["/usr/bin", str(inst / "bin")])
     assert W.installed_on_path("demot", py, path=on)
     assert W.installed_on_path("demot", inst / "python" / "pythonw.exe", path=on)        # the window's Python

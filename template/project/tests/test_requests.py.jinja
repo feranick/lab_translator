@@ -21,7 +21,7 @@ def asked(req):
 
 
 def test_validation_says_the_fix():
-    assert api.validate_request(json.loads(EXAMPLES.read_text()))["ok"]
+    assert api.validate_request(json.loads(EXAMPLES.read_text(encoding="utf-8")))["ok"]
     bad = {f"s{i}": study for i, (study, _) in enumerate(I.INVALID)}
     v = api.validate_request(bad)
     assert not v["ok"]
@@ -106,7 +106,7 @@ def test_the_command_line(capsys, tmp_path):
     assert cli.main(["validate", str(EXAMPLES)]) == 0
     if I.LIMIT:
         beyond = tmp_path / "beyond.json"
-        beyond.write_text(json.dumps({"b": I.LIMIT["beyond"]}))
+        beyond.write_text(json.dumps({"b": I.LIMIT["beyond"]}), encoding="utf-8")
         assert cli.main(["validate", str(beyond)]) == 0
         assert cli.main(["profile", "set", f"limits.{I.LIMIT['name']}", str(I.LIMIT["value"])]) == 0
         assert cli.main(["validate", str(beyond)]) == 1                        # now beyond the profile's limit

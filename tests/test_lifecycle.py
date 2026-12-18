@@ -21,8 +21,8 @@ def test_the_exit_request_is_for_processes_started_before_it(tmp_path):
 
 def _wait_for(path, s=10):
     for _ in range(int(s * 10)):
-        if path.exists() and path.read_text():
-            return path.read_text()
+        if path.exists() and path.read_text(encoding="utf-8"):
+            return path.read_text(encoding="utf-8")
         time.sleep(0.1)
     raise AssertionError(f"{path} never written")
 
@@ -49,7 +49,7 @@ def test_a_process_ends_when_the_setup_asks_after_its_put_back(tmp_path):
     pid = int(_wait_for(tmp_path / "pid"))
     time.sleep(1.2)                                         # the request comes after the start, past the 1 s slack
     Lifecycle("fake", prefix=str(tmp_path)).request_exit()
-    assert p.wait(10) == 0 and _ends(pid) and ran.read_text() == "yes"
+    assert p.wait(10) == 0 and _ends(pid) and ran.read_text(encoding="utf-8") == "yes"
 
 
 def test_ancestors_and_gone():

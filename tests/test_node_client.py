@@ -28,7 +28,7 @@ def env(tmp_path):
 def talk(env, msgs, name="fake", timeout=30):
     """Send JSON-RPC lines to the client on stdin; its answers by id (and notifications under None)."""
     p = subprocess.run([NODE, str(JS)] + (["--name", name] if name else []), input="\n".join(json.dumps(m) for m in msgs) + "\n",
-                       capture_output=True, text=True, env=env, timeout=timeout)
+                       capture_output=True, text=True, env=env, timeout=timeout, encoding="utf-8")
     out = {}
     for line in p.stdout.splitlines():
         if line.strip():
@@ -54,7 +54,7 @@ def test_pair_list_and_call(env, sess):
     assert [t["name"] for t in out[2][0]["result"]["tools"]][:2] == ["pair", "check_connection"]
     r = result_json(out[3][0])
     assert r["ok"] and r["instrument_name"] == "FAKE-1" and "token" not in r
-    st = json.loads((Path(env["HOME"]) / ".labt-client" / "fake" / "session.json").read_text())
+    st = json.loads((Path(env["HOME"]) / ".labt-client" / "fake" / "session.json").read_text(encoding="utf-8"))
     assert st["current"] == "fake" and st["sessions"]["fake"]["token"]
     out = talk(env, [rpc(4, "tools/list"), rpc(5, "tools/call", {"name": "run_studies",
                                                                  "arguments": {"studies": {}}})])
@@ -112,7 +112,7 @@ def test_labts_program_with_a_name_keeps_call(env):
     out = talk(env, [rpc(1, "tools/list")], name="fake")
     assert {"instrument_tools", "call"} <= {t["name"] for t in out[1][0]["result"]["tools"]}
 def test_check_from_a_terminal(env, sess):
-    p = subprocess.run([NODE, str(JS), "check", parts(sess)[0]], capture_output=True, text=True, env=env, timeout=30)
+    p = subprocess.run([NODE, str(JS), "check", parts(sess)[0]], capture_output=True, text=True, env=env, timeout=30, encoding="utf-8")
     r = json.loads(p.stdout)
     assert p.returncode == 0 and r["wrong_fingerprint_refused"] and r["fingerprint"] == parts(sess)[2]
 
@@ -120,9 +120,9 @@ def test_check_from_a_terminal(env, sess):
 def test_shipped_tools_and_old_pins(env, tmp_path):
     old = Path(env["HOME"]) / ".phnt-client"
     old.mkdir(parents=True)
-    (old / "pins.json").write_text(json.dumps({"sem-pc:8773": "AB" * 32}))
+    (old / "pins.json").write_text(json.dumps({"sem-pc:8773": "AB" * 32}), encoding="utf-8")
     out = talk(env, [rpc(1, "tools/list")], name="phnt")             # phnt releases its own (labt 2026.12.10.1)
-    assert json.loads((Path(env["HOME"]) / ".labt-client" / "phnt" / "pins.json").read_text()) == {
+    assert json.loads((Path(env["HOME"]) / ".labt-client" / "phnt" / "pins.json").read_text(encoding="utf-8")) == {
         "sem-pc:8773": "AB" * 32}
     # an instrument's list before pairing: built into its own client (test_build), none shipped by labt
 
@@ -137,16 +137,16 @@ def test_install_into_a_chat_apps_file(env, tmp_path):
     home = Path(env["HOME"])
     cfg = home / ".gemini" / "settings.json"
     cfg.parent.mkdir(parents=True)
-    cfg.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}))
+    cfg.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}), encoding="utf-8")
     p = subprocess.run([NODE, str(JS), "install", "--name", "dsxt", "--apps", "gemini", "--home", str(home), "--json"],
-                       capture_output=True, text=True, env=env, timeout=30)
+                       capture_output=True, text=True, env=env, timeout=30, encoding="utf-8")
     r = json.loads(p.stdout)
     assert r["ok"], r
-    servers = json.loads(cfg.read_text())["mcpServers"]
+    servers = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]
     assert set(servers) == {"other", "dsxt"} and servers["dsxt"]["args"][-2:] == ["--name", "dsxt"]
     p = subprocess.run([NODE, str(JS), "uninstall", "--name", "dsxt", "--apps", "gemini", "--home", str(home), "--json"],
-                       capture_output=True, text=True, env=env, timeout=30)
-    assert set(json.loads(cfg.read_text())["mcpServers"]) == {"other"}
+                       capture_output=True, text=True, env=env, timeout=30, encoding="utf-8")
+    assert set(json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]) == {"other"}
 
 
 def test_one_chat_two_instruments(env, sess, sess2):
@@ -212,7 +212,7 @@ def test_a_requests_tools_follow_its_instrument(env, sess, sess2):
     assert result_json(out[72][0])["ok"] is False                      # named wrong: fake refuses, which teaches nothing
     out = talk(env, [by_name(8, "confirm", {"request": "o7", "answer": "yes", "instrument": "other"})], name=None)
     assert result_json(out[8][0])["by"] == "other"                     # named: there
-    book = json.loads((Path(env["HOME"]) / ".labt-client" / "default" / "session.json").read_text())
+    book = json.loads((Path(env["HOME"]) / ".labt-client" / "default" / "session.json").read_text(encoding="utf-8"))
     assert book["requests"] == {"o1": "other", "o7": "other"}          # the refusals taught nothing
     tools = {t["name"]: t for t in talk(env, [rpc(9, "tools/list")], name=None)[9][0]["result"]["tools"]}
     assert "instrument" in tools["confirm"]["inputSchema"]["properties"]
@@ -231,7 +231,7 @@ def test_an_old_single_pairing_is_kept(env, sess):
     assert result_json(talk(env, [rpc(1, "tools/call", {"name": "pair", "arguments": {
         "address": addr, "code": code, "fingerprint": fp}})], name=None)[1][0])["ok"]
     p = Path(env["HOME"]) / ".labt-client" / "default" / "session.json"
-    book = json.loads(p.read_text())
-    p.write_text(json.dumps(book["sessions"]["fake"]))                  # the old format: one pairing
+    book = json.loads(p.read_text(encoding="utf-8"))
+    p.write_text(json.dumps(book["sessions"]["fake"]), encoding="utf-8")                  # the old format: one pairing
     out = talk(env, [rpc(2, "tools/call", {"name": "run_studies", "arguments": {"studies": {}}})], name=None)
     assert result_json(out[2][0])["request"] == "r1"

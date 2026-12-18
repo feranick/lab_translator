@@ -68,7 +68,7 @@ def test_get_file_gives_the_request_s_own_files_only(monkeypatch):
     assert "not found" in api.get_file("20000101_000000_000_0000", "request.json")["errors"][0]
     outside = config.out_dir().parent / "elsewhere" / "run_x"
     outside.mkdir(parents=True)
-    (outside / "request.json").write_text("{}")
+    (outside / "request.json").write_text("{}", encoding="utf-8")
     assert "not found" in api.get_file(str(outside), "request.json")["errors"][0]   # a folder not among this one's
     monkeypatch.setattr(config, "facility_active", lambda: True)
     monkeypatch.setattr(api, "current_user", lambda: "someone-else")

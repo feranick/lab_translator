@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_the_template_pins_this_labt():
-    m = re.search(r'labt_version:.*?default:\s*"([0-9.]+)"', (ROOT / "copier.yml").read_text(), re.S)
+    m = re.search(r'labt_version:.*?default:\s*"([0-9.]+)"', (ROOT / "copier.yml").read_text(encoding="utf-8"), re.S)
     assert m and m.group(1) == lab_translator.__version__, "copier.yml's labt_version: move it with __version__"
 
 
@@ -38,5 +38,5 @@ def test_an_update_keeps_the_project_s_own_files():
     """duettat 2026-12-16: CHANGELOG.md's first row named the labt version, so every `copier update` marked the
     project's whole table as a conflict; planning.md and README.md are the project's own from the start too."""
     yaml = pytest.importorskip("yaml")
-    skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
+    skip = yaml.safe_load((ROOT / "copier.yml").read_text(encoding="utf-8"))["_skip_if_exists"]
     assert {"tests/this_instrument.py", "CHANGELOG.md", "planning.md", "README.md"} <= set(skip)
