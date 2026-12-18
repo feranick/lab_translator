@@ -224,8 +224,8 @@ if(crc32(raw)!==el("plotdata").getAttribute("data-crc")){el("bad").style.display
  el("bad").textContent="These data differ from what "+(D.made_by||"the translator")+" wrote (checksum): do not use this page's numbers; open the file on the instrument PC."}
 el("title").textContent=D.title||"plot";
 var S=(D.series||[]).map(function(s,i){var p=[];for(var j=0;j<s.x.length;j++)if(s.x[j]!==null&&s.y[j]!==null)p.push([s.x[j],s.y[j]]);
- var sorted=true;for(j=1;j<p.length;j++)if(p[j][0]<p[j-1][0]){sorted=false;break}
- return{name:s.name,p:p,raw:s,on:true,c:C[i%C.length],sorted:sorted}});
+ var asc=true,desc=true;for(j=1;j<p.length;j++){if(p[j][0]<p[j-1][0])asc=false;if(p[j][0]>p[j-1][0])desc=false;if(!asc&&!desc)break}
+ return{name:s.name,p:p,raw:s,on:true,c:C[i%C.length],order:asc?1:desc?-1:0}});
 var unit=D.unit||"",xl=D.x_label||"";
 el("sub").textContent=S.map(function(s){return s.name+": "+s.p.length+" points"}).join(" · ")+(unit?" · y in "+unit:"");
 function full(){var x0=1/0,x1=-1/0,y0=1/0,y1=-1/0;S.forEach(function(s){if(!s.on)return;s.p.forEach(function(q){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<y0)y0=q[1];if(q[1]>y1)y1=q[1]})});
@@ -259,7 +259,7 @@ function draw(){while(svg.firstChild)svg.removeChild(svg.firstChild);
 function legend(){var lg=el("legend");lg.textContent="";S.forEach(function(s){var sp=document.createElement("span");if(!s.on)sp.className="off";
  var i=document.createElement("i");i.style.background=s.c;sp.appendChild(i);sp.appendChild(document.createTextNode(s.name));
  sp.title="show or hide";sp.onclick=function(){s.on=!s.on;draw()};lg.appendChild(sp)})}
-function nearest(s,x){var p=s.p,n=p.length;if(!n)return null;if(s.sorted){var lo=0,hi=n-1;while(hi-lo>1){var m=(lo+hi)>>1;if(p[m][0]<x)lo=m;else hi=m}
+function nearest(s,x){var p=s.p,n=p.length;if(!n)return null;if(s.order){var lo=0,hi=n-1;while(hi-lo>1){var m=(lo+hi)>>1;if((p[m][0]-x)*s.order<0)lo=m;else hi=m}
  return Math.abs(p[lo][0]-x)<=Math.abs(p[hi][0]-x)?p[lo]:p[hi]}var b=p[0];p.forEach(function(q){if(Math.abs(q[0]-x)<Math.abs(b[0]-x))b=q});return b}
 function at(ev){var r=svg.getBoundingClientRect();return[(ev.clientX-r.left)*W/r.width,(ev.clientY-r.top)*H/r.height]}
 function inPlot(q){return q[0]>=L&&q[0]<=W-R&&q[1]>=T&&q[1]<=H-B}
@@ -289,7 +289,7 @@ svg.addEventListener("wheel",function(ev){var q=at(ev);ev.preventDefault();var f
  var onX=q[1]>H-B,onY=q[0]<L;if(!onY){V[0]=cx-(cx-V[0])*f;V[1]=cx+(V[1]-cx)*f}if(!onX){V[2]=cy-(cy-V[2])*f;V[3]=cy+(V[3]-cy)*f}draw()},{passive:false});
 el("reset").onclick=function(){V=full();draw()};el("clear").onclick=function(){marks=[];draw()};
 el("thr").oninput=function(){draw()};
-function peaks(){var t=parseFloat(el("thr").value);if(!isFinite(t))return[];var o=[];S.forEach(function(s){if(!s.on||!s.sorted)return;var p=s.p;
+function peaks(){var t=parseFloat(el("thr").value);if(!isFinite(t))return[];var o=[];S.forEach(function(s){if(!s.on||!s.order)return;var p=s.p;
  for(var j=1;j<p.length-1;j++)if(p[j][1]>=t&&p[j][1]>p[j-1][1]&&p[j][1]>=p[j+1][1]&&p[j][0]>=V[0]&&p[j][0]<=V[1])o.push({s:s,x:p[j][0],y:p[j][1]})});
  o.sort(function(a,b){return b.y-a.y});return o.slice(0,50)}
 function row(tb,cells,head){var tr=document.createElement("tr");cells.forEach(function(c){var td=document.createElement(head?"th":"td");

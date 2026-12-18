@@ -121,6 +121,22 @@ def test_the_instrument_s_own_warnings_reach_the_top(monkeypatch):
     assert out["warnings"][0] == "a prompt is open on screen" and "'Experiment Setup'" in out["warnings"][1]
     assert out["instrument"]["warnings"] == ["a prompt is open on screen"]          # still there too
 
+
+def test_unreachable_instrument_does_not_ask_for_dialogs(monkeypatch):
+    """When status() reports reachable False, api.instrument() skips dialogs() (avoids an extra round trip and
+    preserves slow-start refusals)."""
+    from {{ package }} import instrument
+
+    class Stub:
+        def status(self):
+            return {"reachable": False, "why": "the software is not running"}
+
+        def dialogs(self):
+            raise AssertionError("dialogs() called while unreachable")
+    monkeypatch.setattr(instrument, "connect", lambda: Stub())
+    out = api.instrument()
+    assert out["ok"] and out["instrument"]["reachable"] is False and "warnings" not in out
+
 def test_what_a_stop_left_changed_is_reported():
     """ftirt C6: OMNIC's own stop left its Collect window open (the next spectrum went into it); the runner put back
     what it set and never looked further. Now the whole state is read again and compared with before."""

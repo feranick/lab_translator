@@ -88,3 +88,19 @@ def test_no_stderr_under_pythonw(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "_exit", lambda c: ended.append(c))
     life._end("test")
     assert ended == [0]
+
+
+def test_prefix_follows_sys_prefix_and_keeps_attribute_override(tmp_path, monkeypatch):
+    """Lifecycle(tool) resolves sys.prefix dynamically (dsxt's tests monkeypatch sys.prefix after import), while
+    still supporting an explicit prefix= or monkeypatching life.prefix (phnt's tests)."""
+    life = Lifecycle("fake")
+    fixed = Lifecycle("fake", prefix=str(tmp_path / "fixed"))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "a"))
+    assert life.prefix == tmp_path / "a" and life.exit_file() == tmp_path / "a" / "fake-exit"
+    assert fixed.exit_file() == tmp_path / "fixed" / "fake-exit"
+    with monkeypatch.context() as m:
+        m.setattr(life, "prefix", tmp_path / "b")
+        assert life.exit_file() == tmp_path / "b" / "fake-exit"
+    assert life.exit_file() == tmp_path / "a" / "fake-exit"
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "c"))
+    assert life.exit_file() == tmp_path / "c" / "fake-exit"

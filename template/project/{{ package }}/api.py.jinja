@@ -49,7 +49,8 @@ def instrument() -> dict:
     try:
         from . import instrument as I
         inst = I.connect()
-        st, dialogs = inst.status(), inst.dialogs()
+        st = inst.status()
+        dialogs = [] if isinstance(st, dict) and st.get("reachable") is False else inst.dialogs()
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "errors": [str(ex)]}
     holder = InstrumentLock(config.lock_path()).holder()

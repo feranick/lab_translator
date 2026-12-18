@@ -185,15 +185,7 @@ class Bridge:
             self._stop.wait(HEARTBEAT_S)
 
     # ---------------------------------------------------------------- commands
-    def refuse(self, cmd: dict) -> str | None:
-        verb = cmd.get("verb")
-        if cmd.get("protocol") != self.protocol:
-            return (f"protocol {cmd.get('protocol')} (this bridge speaks {self.protocol}): update {self.tool} on "
-                    "both sides")
-        if verb not in self.verbs:
-            return f"unknown verb {verb!r}: this bridge does {', '.join(self.verbs)}"
-        if self.tiers is not None and self.verbs[verb].tier not in self.tiers:
-            return f"{verb} is tier {self.verbs[verb].tier}: this bridge acts on tiers {sorted(self.tiers)} only"
+    def _refuse_dialogs(self, verb: str) -> str | None:
         if self.verbs[verb].tier >= 1 and self.dialogs is not None:
             try:
                 open_ = [str(d) for d in (self.dialogs() or [])]
@@ -204,22 +196,39 @@ class Bridge:
                         f"{'it' if len(open_) == 1 else 'them'} at the PC first (a command sent now could go into it)")
         return None
 
+    def refuse(self, cmd: dict, *, check_dialogs: bool = True) -> str | None:
+        verb = cmd.get("verb")
+        if cmd.get("protocol") != self.protocol:
+            return (f"protocol {cmd.get('protocol')} (this bridge speaks {self.protocol}): update {self.tool} on "
+                    "both sides")
+        if verb not in self.verbs:
+            return f"unknown verb {verb!r}: this bridge does {', '.join(self.verbs)}"
+        if self.tiers is not None and self.verbs[verb].tier not in self.tiers:
+            return f"{verb} is tier {self.verbs[verb].tier}: this bridge acts on tiers {sorted(self.tiers)} only"
+        return self._refuse_dialogs(verb) if check_dialogs else None
+
     def handle(self, cmd: dict) -> dict:
-        """The shim: protocol, verb and tier checked here; the verb itself is the translator's function."""
+        """The shim: protocol, verb and tier checked here; dialogs checked under _io while busy; the verb itself is
+        the translator's function."""
         seq, verb = cmd.get("seq"), cmd.get("verb")
         t0, m0 = time.time(), time.monotonic()          # t0: when (the heartbeat's since); m0: for durations
         res = {"protocol": self.protocol, "seq": seq, "verb": verb}
-        refused = self.refuse(cmd)
+        refused = self.refuse(cmd, check_dialogs=False)
         if refused:
             return {**res, "ok": False, "error": refused}
         v = self.verbs[verb]
         timeout = float(cmd.get("timeout_s") or v.allowance_s)
         args, deadline = dict(cmd.get("args") or {}), m0 + 0.95 * timeout
-        ctx = self.context(self, args, deadline, seq) if self.context else Call(self, args, deadline, seq)
         self._busy(verb, seq, t0, max(v.allowance_s, timeout))
-        self._io.acquire()                      # a watcher's reading in progress ends first
+        self._io.acquire()                      # a watcher's reading in progress ends first (dialogs too)
+        ctx = None
         try:
-            res.update(ok=True, result=v.fn(ctx))
+            refused = self._refuse_dialogs(verb)
+            if refused:
+                res.update(ok=False, error=refused)
+            else:
+                ctx = self.context(self, args, deadline, seq) if self.context else Call(self, args, deadline, seq)
+                res.update(ok=True, result=v.fn(ctx))
         except Exception as ex:  # noqa: BLE001
             res.update(ok=False, error=f"{type(ex).__name__}: {ex}"[:1000], trace=traceback.format_exc()[-2000:])
             did = getattr(ctx, "done", None)

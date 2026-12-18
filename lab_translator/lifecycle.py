@@ -34,11 +34,17 @@ STARTED = time.time()           # this process (the module is imported at start)
 class Lifecycle:
     def __init__(self, tool: str, prefix: str | None = None):
         self.tool = tool
-        self.prefix = Path(prefix or sys.prefix)
+        if prefix:
+            self.prefix = Path(prefix)
+
+    def __getattr__(self, name: str):
+        if name == "prefix":
+            return Path(sys.prefix)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
     # ------------------------------------------------------------ the installer's request
     def exit_file(self) -> Path:
-        return self.prefix / f"{self.tool}-exit"
+        return Path(self.prefix) / f"{self.tool}-exit"
 
     def request_exit(self) -> Path:
         """What the setup does (and tests): write the file now."""

@@ -111,6 +111,31 @@ def test_the_page_works_in_a_browser_with_no_network(tmp_path):     # pragma: no
             b.close()
 
 
+@pytest.mark.skipif(_chrome() is None, reason="no Playwright and Chrome here")
+def test_descending_x_peaks_and_readout_in_a_browser(tmp_path):     # pragma: no cover - needs a browser
+    """FTIR (.spa: 4000 -> 400 cm-1) and downward Duetta scans store x descending: peaks and hover must work."""
+    from playwright.sync_api import sync_playwright
+    desc = [{"name": s["name"], "x": list(reversed(s["x"])), "y": list(reversed(s["y"]))} for s in SERIES]
+    page = P.write(tmp_path / "desc.html", "descending", "A", "nm", desc, META)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which(_chrome()), args=["--no-sandbox"])
+        try:
+            ctx = b.new_context(offline=True, viewport={"width": 1000, "height": 900})
+            pg = ctx.new_page()
+            errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.goto(page.as_uri())
+            box = pg.locator("#plot").bounding_box()
+            x520 = 78 + (520 - 400) / 400 * 804
+            pg.mouse.move(box["x"] + x520 * box["width"] / 900, box["y"] + 200 * box["height"] / 470)
+            assert pg.locator("#read").inner_text().splitlines() == ["A: 520 nm · 0.9 A", "blank: 520 nm · 0.062 A"]
+            pg.fill("#thr", "0.3")
+            assert [p[1] for p in pg.evaluate("plotpage.peaks()")] == [520, 610]
+            assert errs == []
+        finally:
+            b.close()
+
+
 # ---- get_file's reading (lab_translator.requests.read_output)
 def test_a_request_s_file_for_the_chat(tmp_path):
     import os

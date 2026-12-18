@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import math
 import os
+import queue
 import re
 import sys
 import threading
@@ -210,9 +211,23 @@ def x_text(v: float, x_label: str) -> str:
     return f"{x_label + ' ' if x_label else ''}{sig(v)}"
 
 
+def _x_order(xs: list[float]) -> int:
+    """1 when xs never falls, -1 when it never rises, 0 when it turns back (non-monotonic)."""
+    asc = desc = True
+    for i in range(len(xs) - 1):
+        if xs[i] > xs[i + 1]:
+            asc = False
+        if xs[i] < xs[i + 1]:
+            desc = False
+        if not asc and not desc:
+            return 0
+    return 1 if asc else -1
+
+
 def shown(ser: list[dict], hidden=()) -> list[dict]:
     """The series not hidden from the legend, each with its colour (by its place among all, as the page)."""
-    return [dict(s, colour=COLOURS[i % len(COLOURS)]) for i, s in enumerate(ser) if s["name"] not in hidden]
+    return [dict(s, colour=COLOURS[i % len(COLOURS)], _order=_x_order(s["x"]))
+            for i, s in enumerate(ser) if s["name"] not in hidden]
 
 
 def full_view(ser: list[dict]) -> tuple | None:
@@ -242,15 +257,28 @@ def in_plot(qx: float, qy: float, w: int, h: int, margins: tuple | None = None) 
 def nearest(s: dict, x: float) -> int:
     """The index of the point of series s nearest to x."""
     xs = s["x"]
-    if all(xs[i] <= xs[i + 1] for i in range(len(xs) - 1)):
+    n = len(xs)
+    order = s.get("_order")
+    if order is None:
+        order = _x_order(xs)
+    if order == 1:
         import bisect
         j = bisect.bisect_left(xs, x)
         if j <= 0:
             return 0
-        if j >= len(xs):
-            return len(xs) - 1
+        if j >= n:
+            return n - 1
         return j if xs[j] - x < x - xs[j - 1] else j - 1
-    return min(range(len(xs)), key=lambda i: abs(xs[i] - x))
+    if order == -1:
+        lo, hi = 0, n - 1
+        while hi - lo > 1:
+            m = (lo + hi) >> 1
+            if xs[m] > x:
+                lo = m
+            else:
+                hi = m
+        return lo if abs(xs[lo] - x) <= abs(xs[hi] - x) else hi
+    return min(range(n), key=lambda i: abs(xs[i] - x))
 
 
 def readout(ser: list[dict], x: float, x_label: str, unit: str) -> list[tuple]:
@@ -292,7 +320,7 @@ def marks_text(marks: list[dict], x_label: str, unit: str, many: bool) -> tuple[
 
 def peaks(ser: list[dict], threshold, view: tuple | None) -> list[dict]:
     """The local maxima at or above threshold in the view's x range, the highest first (at most MAX_PEAKS): a list,
-    not a fit. Series whose x does not rise are left out (as the page)."""
+    not a fit. Series whose x turns back (neither rising nor falling) are left out (as the page)."""
     try:
         t = float(threshold)
     except (TypeError, ValueError):
@@ -302,7 +330,10 @@ def peaks(ser: list[dict], threshold, view: tuple | None) -> list[dict]:
     out = []
     for s in ser:
         xs, ys = s["x"], s["y"]
-        if any(xs[i] > xs[i + 1] for i in range(len(xs) - 1)):
+        order = s.get("_order")
+        if order is None:
+            order = _x_order(xs)
+        if not order:
             continue
         for j in range(1, len(xs) - 1):
             if ys[j] >= t and ys[j] > ys[j - 1] and ys[j] >= ys[j + 1] and view[0] <= xs[j] <= view[1]:
@@ -725,7 +756,8 @@ class Window:
     def __init__(self, tool: str, collect, folder, title: str = "", every_s: float = EVERY_S):
         import tkinter as tk
         self.tk, self.tool, self.collect, self.folder, self.every_s = tk, tool, collect, folder, every_s
-        self.data, self.error, self.got, self.busy, self.done = None, None, False, False, False
+        self.data, self.error, self.busy, self.done = None, None, False, False
+        self._inbox: queue.SimpleQueue = queue.SimpleQueue()
         self.zoom, self.hidden, self.marks, self.drag, self.last_click = None, set(), [], None, None
         self.root = root = tk.Tk()
         root.title(title or f"{tool} view")
@@ -1007,17 +1039,26 @@ class Window:
             d = self.collect()
             if not isinstance(d, dict):
                 raise TypeError(f"collect() gave {type(d).__name__}, not a dict")
-            self.data, self.error = d, None
+            self._inbox.put((True, d))
         except Exception as e:  # noqa: BLE001 - the line says what failed, the last drawing stays
-            self.error = f"{type(e).__name__}: {e}"
-        finally:
-            self.got, self.busy = True, False
+            self._inbox.put((False, f"{type(e).__name__}: {e}"))
 
     def tick(self):
         if self.done:
             return
-        if self.got:
-            self.got = False
+        got = None
+        while True:
+            try:
+                got = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+        if got is not None:
+            self.busy = False
+            ok, payload = got
+            if ok:
+                self.data, self.error = payload, None
+            else:
+                self.error = payload
             self.head.configure(text=heading(self.data))
             self.line.configure(text=status_line(self.data, self.error))
             if self.error is None:

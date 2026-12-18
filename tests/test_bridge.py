@@ -223,6 +223,56 @@ def test_a_dialog_refuses_the_verbs_that_change_and_names_it(tmp_path):
         b.stop_and_wait()
 
 
+def test_dialogs_check_runs_under_io_lock_while_busy(tmp_path):
+    """Tier 1: Bridge.handle() checks dialogs() for tier >= 1 verbs while busy and holding _io, so it never races
+    with watch_once() on single-client APIs and the heartbeat reports busy + allowance_s."""
+    seen, overlap, active = {"states": [], "locked": []}, [], threading.Event()
+    open_ = {"now": ["Modal"]}
+
+    def watch():
+        if active.is_set():
+            overlap.append("watch-during-dialogs")
+        active.set()
+        try:
+            time.sleep(0.03)
+            return {"reachable": True}
+        finally:
+            active.clear()
+
+    def dialogs():
+        if active.is_set():
+            overlap.append("dialogs-during-watch")
+        active.set()
+        try:
+            with b._lock:
+                seen["states"].append((b.state, b.verb, b.allowance))
+            got = b._io.acquire(blocking=False)
+            seen["locked"].append(not got)
+            if got:
+                b._io.release()
+            time.sleep(0.15)
+            return list(open_["now"])
+        finally:
+            active.clear()
+
+    b = B.Bridge("fakt", _verbs(), tmp_path / "bridge", dialogs=dialogs, watch=watch, every_s=0.02)
+    b.heartbeat()
+    b.serve_in_background(poll=0.02)
+    c = B.Client("fakt", tmp_path / "bridge")
+    try:
+        time.sleep(0.08)
+        with pytest.raises(B.BridgeError, match="'Modal'"):
+            c.call("collect", {}, timeout_s=5)
+        open_["now"] = []
+        assert c.call("collect", {}, timeout_s=5)["collected"] is None
+        assert not overlap, overlap
+        assert all(st == "busy" and v == "collect" and al >= 60 for st, v, al in seen["states"]), seen["states"]
+        assert all(seen["locked"]), seen["locked"]
+        assert b.state == "idle"
+    finally:
+        b.stop_and_wait()
+
+
 # ---- the watcher and publish (labt 2026.12.12.4; instront's Watch, its C3)
 def test_the_watcher_reads_while_idle_never_during_a_verb_and_a_verb_publishes(tmp_path):
     calls, gate, during = [], threading.Event(), {}

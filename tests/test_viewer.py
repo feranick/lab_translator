@@ -213,6 +213,47 @@ def test_peaks_above_a_threshold_in_the_shown_range():
     assert [o[0] for o in V.layout(PEAKY, 600, 400, found=V.peaks(ser, 0.3, full))].count("tri") == 2
 
 
+def test_descending_x_supports_peaks_and_nearest():
+    """FTIR (.spa: 4000 -> 400 cm-1) and downward Duetta scans store x descending: nearest() and peaks() work on
+    any monotonic series, while non-monotonic series are still skipped by peaks()."""
+    desc = dict(PEAKY, series=[{"name": s["name"], "x": list(reversed(s["x"])), "y": list(reversed(s["y"]))}
+                               for s in PEAKY["series"]])
+    ser = V.shown(V.series_of(desc))
+    full = V.full_view(ser)
+    assert [(k["x"], round(k["y"], 6)) for k in V.peaks(ser, "0.3", full)] == [(520, 0.9), (610, 0.4)]
+    assert [k["x"] for k in V.peaks(ser, 0.3, (560, 700, 0, 1))] == [610]
+    lines = V.readout(ser, 520.2, "nm", "A")
+    assert [t for t, *_ in lines] == ["A: 520 nm  ·  0.9 A", "blank: 520 nm  ·  0.062 A"]
+    raw_desc = {"x": [800.0, 600.0, 400.0], "y": [1.0, 2.0, 3.0]}
+    assert V.nearest(raw_desc, 900.0) == 0 and V.nearest(raw_desc, 750.0) == 0
+    assert V.nearest(raw_desc, 520.0) == 1 and V.nearest(raw_desc, 300.0) == 2
+    non_mono = [{"name": "loop", "x": [1.0, 3.0, 2.0, 4.0], "y": [0.0, 5.0, 1.0, 0.0]}]
+    assert V.peaks(non_mono, 0.5, (0, 5, 0, 6)) == []
+    assert [o[0] for o in V.layout(desc, 600, 400, found=V.peaks(ser, 0.3, full))].count("tri") == 2
+
+
+def test_worker_delivers_via_inbox_without_mutating_state():
+    """Window._work() only puts results on _inbox so the Tk main thread is the sole writer of data/error/busy."""
+    import queue
+    w = object.__new__(V.Window)
+    w.collect = lambda: LIVE
+    w._inbox = queue.SimpleQueue()
+    w.data, w.error, w.busy = None, None, True
+    w._work()
+    assert w.data is None and w.error is None and w.busy is True
+    assert w._inbox.get_nowait() == (True, LIVE)
+
+    def boom():
+        raise OSError("share gone")
+    w.collect = boom
+    w._work()
+    assert w.error is None and w._inbox.get_nowait() == (False, "OSError: share gone")
+    w.collect = lambda: [1, 2]
+    w._work()
+    ok, msg = w._inbox.get_nowait()
+    assert ok is False and "not a dict" in msg
+
+
 def test_zoom_by_a_box_and_by_the_wheel_on_an_axis():
     v = (400, 800, 0, 1)
     w, h = 600, 400
