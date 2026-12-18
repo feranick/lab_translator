@@ -297,7 +297,7 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_a
 
     def say(t: str):
         msg.set(t)
-        said["t"] = time.time()
+        said["t"] = time.monotonic()
 
     def copy():
         root.clipboard_clear()
@@ -429,11 +429,12 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_a
         except Exception as e:  # noqa: BLE001
             v = {"rows": [], "request": {"line": f"could not read: {e}"}}
         rv = v.get("request") or {}
+        now_m = time.monotonic()
         key = (rv.get("request"), rv.get("question")) if rv.get("can_answer") else None
         if key != state["asked"]:
-            state["asked"], state["asked_at"] = key, time.time()
+            state["asked"], state["asked_at"] = key, now_m
         state["req"], state["shown"] = rv.get("request"), dict(rv)
-        t = texts(s, v, asked_at=state["asked_at"], actions=panel_actions(panel), acting=acts.acting)
+        t = texts(s, v, now=now_m, asked_at=state["asked_at"], actions=panel_actions(panel), acting=acts.acting)
         acts.show(t["actions"])
         done = acts.poll()
         if done:
@@ -452,7 +453,7 @@ def main(s_or_factory, panel, close_extra=None, minimized: bool = False, close_a
         stop_b.configure(state="normal" if t["stop"] else "disabled", bg=t["stop_bg"])
         leave.configure(text=t["leave"])
         ver.configure(text=t["version"])
-        if msg.get() and time.time() - said["t"] > MESSAGE_S:
+        if msg.get() and now_m - said["t"] > MESSAGE_S:
             msg.set("")
         if not s.ended:
             draw_line()
@@ -497,11 +498,21 @@ def bridge_line(hb: dict | None) -> str:
 
 
 def log_tail(folder, n: int = LOG_LINES) -> list[str]:
+    if n <= 0:
+        return []
+    max_bytes = max(4096, int(n) * 512)
     try:
-        with open(Path(folder) / "bridge.log", encoding="utf-8") as f:
-            return [ln.rstrip() for ln in f.readlines()[-n:]]
+        with open(Path(folder) / "bridge.log", "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            data = f.read().decode("utf-8", "replace")
     except OSError:
         return []
+    lines = data.splitlines()
+    if size > max_bytes:
+        lines = lines[1:]
+    return [ln.rstrip() for ln in lines[-n:]]
 
 
 def single_texts(tool: str, title: str, version: str, hb: dict | None, view: dict, log: list[str],
@@ -573,7 +584,7 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
 
     def say(t: str):
         msg.set(t)
-        said["t"] = time.time()
+        said["t"] = time.monotonic()
 
     def ans(yes: bool):
         if state["req"]:
@@ -657,13 +668,14 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
         except Exception as e:  # noqa: BLE001
             v = {"rows": [], "request": {"line": f"could not read: {e}"}}
         rv = v.get("request") or {}
+        now_m = time.monotonic()
         key = (rv.get("request"), rv.get("question")) if rv.get("can_answer") else None
         if key != state["asked"]:
-            state["asked"], state["asked_at"] = key, time.time()
+            state["asked"], state["asked_at"] = key, now_m
         state["req"], state["shown"] = rv.get("request"), dict(rv)
         t = single_texts(tool, title, version, store.read_json(Path(host.folder) / "heartbeat.json"), v,
-                         log_tail(host.folder), asked_at=state["asked_at"], ending=bool(state["t0"]), sim=sim,
-                         actions=panel_actions(panel), acting=acts.acting)
+                         log_tail(host.folder), now=now_m, asked_at=state["asked_at"], ending=bool(state["t0"]),
+                         sim=sim, actions=panel_actions(panel), acting=acts.acting)
         acts.show(t["actions"])
         done = acts.poll()
         if done:
@@ -678,7 +690,7 @@ def single(host, panel, tool: str, title: str, version: str, minimized: bool = F
         log.configure(text=t["log"])
         leave.configure(text=t["leave"])
         ver.configure(text=t["version"])
-        if msg.get() and time.time() - said["t"] > MESSAGE_S:
+        if msg.get() and now_m - said["t"] > MESSAGE_S:
             msg.set("")
         if host.raise_asked():
             root.deiconify()

@@ -226,7 +226,7 @@ def _x_order(xs: list[float]) -> int:
 
 def shown(ser: list[dict], hidden=()) -> list[dict]:
     """The series not hidden from the legend, each with its colour (by its place among all, as the page)."""
-    return [dict(s, colour=COLOURS[i % len(COLOURS)], _order=_x_order(s["x"]))
+    return [dict(s, colour=COLOURS[i % len(COLOURS)], _order=s["_order"] if "_order" in s else _x_order(s["x"]))
             for i, s in enumerate(ser) if s["name"] not in hidden]
 
 
@@ -408,7 +408,7 @@ def map_ppm(m: dict, view: tuple, w: int, h: int, lo: float, hi: float, log: boo
     pw, ph = max(1, w - ml - mr), max(1, h - mt - mb)
     ex, ey = mapdata.edges(m["x"]), mapdata.edges(m["y"])
     x0, x1, y0, y1 = view
-    grey = bytes.fromhex(mapdata.NO_VALUE[1:])
+    grey = mapdata.rgb_bytes(None)
     cols = []
     for k in range(pw):
         xv = x0 + (k + 0.5) / pw * (x1 - x0)
@@ -427,7 +427,7 @@ def map_ppm(m: dict, view: tuple, w: int, h: int, lo: float, hi: float, log: boo
                 for j in cols:
                     if j not in cells:
                         cells[j] = grey if j is None else \
-                            bytes.fromhex(mapdata.colour(mapdata.norm(m["z"][i][j], lo, hi, log))[1:])
+                            mapdata.rgb_bytes(mapdata.norm(m["z"][i][j], lo, hi, log))
                     line += cells[j]
                 rows_of[i] = bytes(line)
         out += rows_of[i]
@@ -448,14 +448,14 @@ def map_range(m: dict, lo_text: str = "", hi_text: str = "", log: bool = False) 
 
 
 def map_layout(data: dict | None, w: int, h: int, view: tuple | None = None, lo: float = 0.0, hi: float = 1.0,
-               log: bool = False, n_contours: int = 0) -> list[tuple]:
+               log: bool = False, n_contours: int = 0, _m: dict | None = None) -> list[tuple]:
     """A map's canvas as drawing steps: ("ppm", x, y, width, height, bytes) the heat map; ("line", ...) its contours;
     the covers, the frame, the axes; the colour bar (its steps as filled rects, its numbers, the unit; white ticks at
     the contours' levels)."""
     from . import mapdata
     d = data or {}
     w, h = max(int(w), 160), max(int(h), 120)
-    m = map_of(d)
+    m = map_of(d) if _m is None else _m
     if m is None:
         return [("text", w / 2, h / 2, NO_DATA, "center", GREY)]
     view = view or mapdata.full_view(m)
@@ -512,14 +512,14 @@ def map_readout(data: dict, m: dict, xv: float, yv: float) -> str:
 
 
 def layout(data: dict | None, w: int, h: int, view: tuple | None = None, hidden=(), marks=(),
-           found=()) -> list[tuple]:
+           found=(), _ser: list[dict] | None = None) -> list[tuple]:
     """The canvas as drawing steps: ("rect", x0, y0, x1, y1, outline, fill), ("line", [x, y, ...], colour),
     ("dot", x, y, colour), ("ring", x, y, colour), ("tri", x, y, colour), ("text", x, y, text, anchor, colour).
     view: a zoom (x0, x1, y0, y1), else the whole of the shown series; hidden: series names; marks and found
     (peaks): as mark_at and peaks give them. w and h: the canvas's size."""
     d = data or {}
     w, h = max(int(w), 120), max(int(h), 90)
-    ser = series_of(d)
+    ser = series_of(d) if _ser is None else _ser
     if not ser:
         return [("text", w / 2, h / 2, NO_DATA, "center", GREY)]
     on = shown(ser, hidden)
@@ -758,6 +758,8 @@ class Window:
         self.tk, self.tool, self.collect, self.folder, self.every_s = tk, tool, collect, folder, every_s
         self.data, self.error, self.busy, self.done = None, None, False, False
         self._inbox: queue.SimpleQueue = queue.SimpleQueue()
+        self._parsed_for, self._parsed_all, self._parsed_map = object(), [], None
+        self._drawn_key, self._suppress_redraw = None, False
         self.zoom, self.hidden, self.marks, self.drag, self.last_click = None, set(), [], None, None
         self.root = root = tk.Tk()
         root.title(title or f"{tool} view")
@@ -775,7 +777,7 @@ class Window:
         self.clear_button = tk.Button(bar, text=CLEAR, command=self.clear)
         self.clear_button.pack(side="left")
         self.threshold = tk.StringVar()
-        self.threshold.trace_add("write", lambda *a: self.redraw())
+        self.threshold.trace_add("write", lambda *a: None if self._suppress_redraw else self.redraw())
         self.map_bar = mb = tk.Frame(bar)                    # a map's tools, shown for a map (as the plot page's)
         self.lo, self.hi, self.nlev = tk.StringVar(), tk.StringVar(), tk.StringVar(value=str(8))
         self.log, self.contours = tk.BooleanVar(), tk.BooleanVar()
@@ -788,7 +790,7 @@ class Window:
         tk.Checkbutton(mb, text=CONTOURS, variable=self.contours, command=self.redraw).pack(side="left", padx=(6, 0))
         tk.Entry(mb, textvariable=self.nlev, width=4).pack(side="left")
         for var in (self.lo, self.hi, self.nlev):
-            var.trace_add("write", lambda *a: self.redraw())
+            var.trace_add("write", lambda *a: None if self._suppress_redraw else self.redraw())
         self.mode = "series"
         self.canvas = tk.Canvas(root, background="white", highlightthickness=0, width=720, height=400,
                                 cursor="crosshair")
@@ -837,21 +839,40 @@ class Window:
     def size(self) -> tuple[int, int]:
         return max(self.canvas.winfo_width(), 120), max(self.canvas.winfo_height(), 90)
 
+    def _parsed(self) -> tuple[list[dict], dict | None]:
+        d = self.data
+        if d is not self._parsed_for:
+            self._parsed_for = d
+            m = map_of(d)
+            self._parsed_map = m
+            self._parsed_all = [] if m is not None else shown(series_of(d or {}))
+        return self._parsed_all, self._parsed_map
+
+    def _plot_key(self):
+        d = self.data or {}
+        all_ser, m = self._parsed()
+        if m is not None:
+            return ("map", str(d.get("unit") or ""), str(d.get("x_label") or "x"), str(d.get("y_label") or "y"), m)
+        return ("series", str(d.get("unit") or ""), str(d.get("x_label") or "nm"),
+                [(s["name"], s["x"], s["y"]) for s in all_ser])
+
     def series(self) -> list[dict]:
-        return shown(series_of(self.data or {}), self.hidden)
+        all_ser, _ = self._parsed()
+        return [s for s in all_ser if s["name"] not in self.hidden]
 
     def map(self) -> dict | None:
-        return map_of(self.data)
+        return self._parsed()[1]
 
     def margins(self) -> tuple | None:
         return map_margins(self.size()[0]) if self.mode == "map" else None
 
     def view(self) -> tuple | None:
-        m = self.map()
+        all_ser, m = self._parsed()
         if m is not None:
             from . import mapdata
             return self.zoom or mapdata.full_view(m)
-        return self.zoom or full_view(self.series()) or full_view(shown(series_of(self.data or {})))
+        on = [s for s in all_ser if s["name"] not in self.hidden]
+        return self.zoom or full_view(on) or full_view(all_ser)
 
     def _set_mode(self, mode: str):
         """The tools of a map or of series, as the data are (the plot page's)."""
@@ -881,45 +902,57 @@ class Window:
         m = self.map()
         r = mapdata.auto_range(m, self.view(), self.log.get()) if m else None
         if r:
-            self.lo.set(sig(r[0]))
-            self.hi.set(sig(r[1]))
+            self._suppress_redraw = True
+            try:
+                self.lo.set(sig(r[0]))
+                self.hi.set(sig(r[1]))
+            finally:
+                self._suppress_redraw = False
+            self.redraw()
 
     def _log_changed(self):
-        self.lo.set("")                              # the range follows the data again, on the new scale
-        self.hi.set("")
+        self._suppress_redraw = True
+        try:
+            self.lo.set("")                          # the range follows the data again, on the new scale
+            self.hi.set("")
+        finally:
+            self._suppress_redraw = False
         self.redraw()
 
     def redraw(self):
         if self.done:
             return
-        m = self.map()
+        all_ser, m = self._parsed()
+        self._drawn_key = self._plot_key()
         self._set_mode("map" if m is not None else "series")
         if m is not None:
             w, h = self.size()
-            lo, hi = self.map_range()
+            lo, hi = map_range(m, self.lo.get(), self.hi.get(), self.log.get())
             try:
                 n = max(1, min(50, int(self.nlev.get()))) if self.contours.get() else 0
             except ValueError:
                 n = 8 if self.contours.get() else 0
             self.canvas.delete("hover")
             draw(self.canvas, map_layout(self.data, w, h, view=self.view(), lo=lo, hi=hi, log=self.log.get(),
-                                         n_contours=n))
+                                         n_contours=n, _m=m))
             return
         w, h = self.size()
-        ser, v = self.series(), self.view()
+        ser = [s for s in all_ser if s["name"] not in self.hidden]
+        v = self.zoom or full_view(ser) or full_view(all_ser)
         found = peaks(ser, self.threshold.get(), v)
         self.canvas.delete("hover")                  # drawn for the canvas as it was: gone until the mouse moves
-        draw(self.canvas, layout(self.data, w, h, view=v, hidden=self.hidden, marks=self.marks, found=found))
+        draw(self.canvas, layout(self.data, w, h, view=v, hidden=self.hidden, marks=self.marks, found=found,
+                                 _ser=all_ser))
         d = self.data or {}
-        many = len(series_of(d)) > 1
+        many = len(all_ser) > 1
         rows, delta = marks_text(self.marks, str(d.get("x_label") or "nm"), str(d.get("unit") or ""), many)
         self.marks_label.configure(text="\n".join(rows))
         self.delta.configure(text=delta)
         self.peaks_label.configure(text="\n".join(peaks_text(found, self.threshold.get(), many)))
-        self._legend()
+        self._legend(all_ser)
 
-    def _legend(self):
-        all_ = shown(series_of(self.data or {}))
+    def _legend(self, all_: list[dict] | None = None):
+        all_ = self._parsed()[0] if all_ is None else all_
         key = tuple((s["name"], s["name"] in self.hidden) for s in all_)
         if key == self.legend_key:
             return
@@ -1056,13 +1089,16 @@ class Window:
             self.busy = False
             ok, payload = got
             if ok:
+                same_obj = payload is self.data
                 self.data, self.error = payload, None
+                self.head.configure(text=heading(self.data))
+                self.line.configure(text=status_line(self.data, None))
+                if self._drawn_key is None or (not same_obj and self._plot_key() != self._drawn_key):
+                    self.redraw()
             else:
                 self.error = payload
-            self.head.configure(text=heading(self.data))
-            self.line.configure(text=status_line(self.data, self.error))
-            if self.error is None:
-                self.redraw()
+                self.head.configure(text=heading(self.data))
+                self.line.configure(text=status_line(self.data, self.error))
         if not self.busy:
             self.busy = True
             threading.Thread(target=self._work, name=f"{self.tool}-view-collect", daemon=True).start()

@@ -14,6 +14,9 @@ import math
 # viridis at 9 evenly spaced points; the page's script holds the same table
 VIRIDIS = ("#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725")
 NO_VALUE = "#eeeeee"
+_VIRIDIS_RGB = tuple((int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)) for h in VIRIDIS)
+_NO_VALUE_RGB = (int(NO_VALUE[1:3], 16), int(NO_VALUE[3:5], 16), int(NO_VALUE[5:7], 16))
+_NO_VALUE_BYTES = bytes(_NO_VALUE_RGB)
 DEFAULT_LEVELS = 8
 
 
@@ -89,16 +92,29 @@ def norm(v: float, lo: float, hi: float, log: bool = False) -> float | None:
     return min(1.0, max(0.0, t))
 
 
+def rgb(t: float | None) -> tuple[int, int, int]:
+    """viridis at t (0 to 1) as (r, g, b) bytes; NO_VALUE for None."""
+    if t is None:
+        return _NO_VALUE_RGB
+    p = t * (len(_VIRIDIS_RGB) - 1)
+    k = min(int(p), len(_VIRIDIS_RGB) - 2)
+    f = p - k
+    a, b = _VIRIDIS_RGB[k], _VIRIDIS_RGB[k + 1]
+    u = 1.0 - f
+    return (round(a[0] * u + b[0] * f), round(a[1] * u + b[1] * f), round(a[2] * u + b[2] * f))
+
+
+def rgb_bytes(t: float | None) -> bytes:
+    """viridis at t (0 to 1) as 3 raw RGB bytes (for PPM images); NO_VALUE for None."""
+    return _NO_VALUE_BYTES if t is None else bytes(rgb(t))
+
+
 def colour(t: float | None) -> str:
     """viridis at t (0 to 1), as #rrggbb; NO_VALUE for None."""
     if t is None:
         return NO_VALUE
-    p = t * (len(VIRIDIS) - 1)
-    k = min(int(p), len(VIRIDIS) - 2)
-    f = p - k
-    a, b = VIRIDIS[k], VIRIDIS[k + 1]
-    rgb = [round(int(a[1 + 2 * c:3 + 2 * c], 16) * (1 - f) + int(b[1 + 2 * c:3 + 2 * c], 16) * f) for c in range(3)]
-    return "#" + "".join(f"{c:02x}" for c in rgb)
+    r, g, b = rgb(t)
+    return f"#{r:02x}{g:02x}{b:02x}"
 
 
 def levels(lo: float, hi: float, n: int = DEFAULT_LEVELS, log: bool = False) -> list[float]:

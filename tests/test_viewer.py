@@ -254,6 +254,82 @@ def test_worker_delivers_via_inbox_without_mutating_state():
     assert ok is False and "not a dict" in msg
 
 
+def test_window_caches_parsed_data_and_skips_idle_redraws(tmp_path, monkeypatch):
+    """Tier 2: Window parses series/map once per self.data object (even across repeated hover/view calls), invalidates
+    on direct w.data reassignment, and skips redraw() on idle ticks when plot data did not change (even with NaN)."""
+    import queue
+
+    calls = {"series": 0, "map": 0, "redraw": 0}
+    orig_series, orig_map = V.series_of, V.map_of
+    monkeypatch.setattr(V, "series_of", lambda d: (calls.__setitem__("series", calls["series"] + 1), orig_series(d))[1])
+    monkeypatch.setattr(V, "map_of", lambda d: (calls.__setitem__("map", calls["map"] + 1), orig_map(d))[1])
+    monkeypatch.setattr(V.threading, "Thread", lambda *a, **kw: type("T", (), {"start": lambda self: None})())
+
+    class _Lbl:
+        def __init__(self):
+            self.text = ""
+
+        def configure(self, **kw):
+            if "text" in kw:
+                self.text = kw["text"]
+
+    class _Root:
+        def after(self, ms, fn):
+            return None
+
+    w = object.__new__(V.Window)
+    w.tool, w.folder, w.every_s = "fakt", tmp_path, 1.0
+    w.data, w.error, w.busy, w.done = None, None, True, False
+    w._inbox = queue.SimpleQueue()
+    w._parsed_for, w._parsed_all, w._parsed_map = object(), [], None
+    w._drawn_key, w._suppress_redraw = None, False
+    w.zoom, w.hidden, w.mode = None, set(), "series"
+    w.head, w.line, w.footer, w.root = _Lbl(), _Lbl(), _Lbl(), _Root()
+    w.running, w.footer_text, w.versions_at = {"labt": V.__version__}, "", time.monotonic()
+    w.collect = lambda: TWO
+
+    def fake_redraw():
+        calls["redraw"] += 1
+        w._drawn_key = w._plot_key()
+    w.redraw = fake_redraw
+
+    # First arrival draws once; repeated series()/view() calls hit the parsed cache
+    w._inbox.put((True, TWO))
+    w.tick()
+    assert calls["redraw"] == 1 and calls["series"] == 1 and calls["map"] == 1
+    for _ in range(5):
+        w.series()
+        w.view()
+    assert calls["series"] == 1 and calls["map"] == 1
+
+    # Same dict object returned again: O(1) skip
+    w.busy = True
+    w._inbox.put((True, TWO))
+    w.tick()
+    assert calls["redraw"] == 1 and calls["series"] == 1
+
+    # New dict with identical plot data (including NaN!) and a new timestamp: updates line, skips redraw
+    same_plot = dict(TWO, time="12:32:00")
+    w.busy = True
+    w._inbox.put((True, same_plot))
+    w.tick()
+    assert calls["redraw"] == 1 and w.line.text.startswith("12:32:00")
+
+    # Different plot data triggers redraw
+    changed = dict(TWO, series=[{"name": "reference", "x": [300, 400, 500], "y": [1.0, 2.5, 1.5]}])
+    w.busy = True
+    w._inbox.put((True, changed))
+    w.tick()
+    assert calls["redraw"] == 2
+
+    # Direct w.data = map assignment (as tests do) invalidates the cache immediately
+    w.data = _map(4)
+    assert w.map() is not None and w.map() is w.map()
+    prev_map = calls["map"]
+    w.view()
+    assert calls["map"] == prev_map
+
+
 def test_zoom_by_a_box_and_by_the_wheel_on_an_axis():
     v = (400, 800, 0, 1)
     w, h = 600, 400

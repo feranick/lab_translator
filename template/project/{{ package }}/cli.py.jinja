@@ -105,13 +105,14 @@ def cmd_bridge(a):
         hb = bridge.Link().heartbeat()
         return _out({"ok": hb["alive"], "folder": str(config.bridge_dir()), **hb})
     if a.action == "ping":
+        import time
         from lab_translator.bridge import BridgeError
-        t = __import__("time").time()
+        t = time.monotonic()
         try:
             r = bridge.Link().call("ping", timeout_s=15)
         except BridgeError as ex:
             return _out({"ok": False, "errors": [str(ex)]})
-        return _out({"ok": True, "round_trip_s": round(__import__("time").time() - t, 3), "bridge": r})
+        return _out({"ok": True, "round_trip_s": round(time.monotonic() - t, 3), "bridge": r})
     from lab_translator import winsetup as W
     from . import config
     log = W.Log()

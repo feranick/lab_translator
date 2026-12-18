@@ -429,6 +429,7 @@ function rgb(t){var p=t*(VR.length-1),k=Math.min(Math.floor(p),VR.length-2),f=p-
 function colour(t){if(t===null)return NOV;return"#"+rgb(t).map(function(c){return("0"+c.toString(16)).slice(-2)}).join("")}
 function even(c){if(c.length<3)return true;var s=c[1]-c[0];for(var i=2;i<c.length;i++)if(Math.abs(c[i]-c[i-1]-s)>Math.abs(s)*0.01)return false;return true}
 var EVEN=even(X)&&even(Y),off=document.createElement("canvas");off.width=X.length;off.height=Y.length;
+var base=document.createElement("canvas");base.width=cv.width;base.height=cv.height;var bcx=base.getContext("2d"),offKey=null,segKey=null;
 function levels(lo,hi,n,log){n=Math.max(1,Math.min(50,n|0));var o=[];if(log){if(lo<=0||hi<=0)return o;var a=Math.log10(lo),b=Math.log10(hi);
  for(var k=1;k<=n;k++)o.push(Math.pow(10,a+(b-a)*k/(n+1)));return o}for(k=1;k<=n;k++)o.push(lo+(hi-lo)*k/(n+1));return o}
 function contours(lv){var o=[];for(var i=0;i<Y.length-1;i++)for(var j=0;j<X.length-1;j++){
@@ -444,17 +445,19 @@ function fmt(v,st){var d=Math.max(0,Math.min(8,-Math.floor(Math.log10(st))));ret
 function sig(v){if(v===0)return"0";var a=Math.abs(v);return a>=1e5||a<1e-3?v.toExponential(4):String(+v.toPrecision(6))}
 function lab(s,v){return/^\S{1,4}$/.test(s)?sig(v)+" "+s:s+" "+sig(v)}
 var segs=[];
-function draw(){var r=range(),lo=r[0],hi=r[1],log=isLog();cx.clearRect(0,0,W,H);
+function blit(){cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.drawImage(base,0,0);cx.restore()}
+function draw(){var r=range(),lo=r[0],hi=r[1],log=isLog(),rk=lo+"|"+hi+"|"+log;cx.clearRect(0,0,W,H);
  cx.fillStyle=NOV;cx.fillRect(L,T,W-L-R,H-T-B);cx.save();cx.beginPath();cx.rect(L,T,W-L-R,H-T-B);cx.clip();
- if(EVEN){var ni=Y.length,nj=X.length,img=off.getContext("2d").createImageData(nj,ni),d=img.data;   // one pixel a cell, stretched: no seams
+ if(EVEN){var ni=Y.length,nj=X.length;if(rk!==offKey){var img=off.getContext("2d").createImageData(nj,ni),d=img.data;   // one pixel a cell, stretched: no seams
   for(var i=0;i<ni;i++)for(var j=0;j<nj;j++){var t=norm(Z[i][j],lo,hi,log),q=4*((ni-1-i)*nj+j);if(t===null){d[q+3]=0;continue}
    var c=rgb(t);d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255}
-  off.getContext("2d").putImageData(img,0,0);cx.imageSmoothingEnabled=false;
+  off.getContext("2d").putImageData(img,0,0);offKey=rk}cx.imageSmoothingEnabled=false;
   cx.drawImage(off,px(EX[0]),py(EY[ni]),px(EX[nj])-px(EX[0]),py(EY[0])-py(EY[ni]))}
  else for(var i=0;i<Y.length;i++){if(EY[i+1]<V[2]||EY[i]>V[3])continue;var y0=Math.floor(py(EY[i+1])),y1=Math.ceil(py(EY[i]));
   for(var j=0;j<X.length;j++){if(EX[j+1]<V[0]||EX[j]>V[1])continue;var t=norm(Z[i][j],lo,hi,log);if(t===null)continue;
    cx.fillStyle=colour(t);var x0=Math.floor(px(EX[j]));cx.fillRect(x0,y0,Math.ceil(px(EX[j+1]))-x0,y1-y0)}}
- segs=el("con").checked?contours(levels(lo,hi,+el("nlev").value||8,log)):[];
+ var con=el("con").checked,nl=+el("nlev").value||8,ck=con?rk+"|"+nl:"";
+ if(ck!==segKey){segs=con?contours(levels(lo,hi,nl,log)):[];segKey=ck}
  if(segs.length){cx.strokeStyle="rgba(255,255,255,.85)";cx.lineWidth=1.1;cx.beginPath();segs.forEach(function(s){cx.moveTo(px(s[1][0]),py(s[1][1]));cx.lineTo(px(s[2][0]),py(s[2][1]))});cx.stroke()}
  cx.restore();cx.strokeStyle="#bbb";cx.lineWidth=1;cx.strokeRect(L+.5,T+.5,W-L-R-1,H-T-B-1);
  cx.fillStyle="#444";cx.font="12px -apple-system,Segoe UI,sans-serif";
@@ -467,23 +470,24 @@ function draw(){var r=range(),lo=r[0],hi=r[1],log=isLog();cx.clearRect(0,0,W,H);
  function by(v){var t=norm(v,lo,hi,log);return H-B-t*(H-T-B)}
  var bt=[];if(log){for(var e=Math.ceil(Math.log10(lo));e<=Math.floor(Math.log10(hi));e++)bt.push(Math.pow(10,e));if(bt.length<2)bt=[lo,hi]}else bt=nice(lo,hi,5).v.filter(function(v){return v>=lo&&v<=hi});
  bt.forEach(function(v){var yy=by(v);cx.fillRect(bx+bw,yy,4,1);cx.fillText(sig(v),bx+bw+6,yy)});
- if(segs.length)levels(lo,hi,+el("nlev").value||8,log).forEach(function(v){var yy=by(v);cx.fillStyle="#fff";cx.fillRect(bx,yy,bw,1)});
- cx.fillStyle="#444";cx.textAlign="center";cx.textBaseline="bottom";cx.fillText(unit,bx+bw/2,T-12)}   // above the top number (centred on T), not on it
+ if(segs.length)levels(lo,hi,nl,log).forEach(function(v){var yy=by(v);cx.fillStyle="#fff";cx.fillRect(bx,yy,bw,1)});
+ cx.fillStyle="#444";cx.textAlign="center";cx.textBaseline="bottom";cx.fillText(unit,bx+bw/2,T-12);   // above the top number (centred on T), not on it
+ bcx.clearRect(0,0,base.width,base.height);bcx.drawImage(cv,0,0)}
 function at(ev){var r=cv.getBoundingClientRect();return[(ev.clientX-r.left)*W/r.width,(ev.clientY-r.top)*H/r.height]}
 function inPlot(q){return q[0]>=L&&q[0]<=W-R&&q[1]>=T&&q[1]<=H-B}
 function near(c,v){var lo=0,hi=c.length-1;if(v<=c[0])return 0;if(v>=c[hi])return hi;while(hi-lo>1){var m=(lo+hi)>>1;if(c[m]<v)lo=m;else hi=m}return v-c[lo]<=c[hi]-v?lo:hi}
 function readAt(xv,yv){var i=near(Y,yv),j=near(X,xv),v=Z[i][j];return{i:i,j:j,text:lab(xl,X[j])+" · "+lab(yl,Y[i])+" · "+(v===null?"no value":sig(v)+(unit?" "+unit:""))}}
-var rd=el("read"),drag=null,box=null;
-function hover(q){draw();if(drag){cx.strokeStyle="#fff";cx.setLineDash([4,3]);cx.strokeRect(Math.min(drag[0],q[0]),Math.min(drag[1],q[1]),Math.abs(q[0]-drag[0]),Math.abs(q[1]-drag[1]));cx.setLineDash([]);rd.style.display="none";return}
+var rd=el("read"),drag=null;
+function hover(q){blit();if(drag){cx.strokeStyle="#fff";cx.setLineDash([4,3]);cx.strokeRect(Math.min(drag[0],q[0]),Math.min(drag[1],q[1]),Math.abs(q[0]-drag[0]),Math.abs(q[1]-drag[1]));cx.setLineDash([]);rd.style.display="none";return}
  if(!inPlot(q)){rd.style.display="none";return}var a=readAt(ix(q[0]),iy(q[1]));
  cx.strokeStyle="rgba(0,0,0,.55)";cx.setLineDash([3,3]);cx.beginPath();cx.moveTo(q[0],T);cx.lineTo(q[0],H-B);cx.moveTo(L,q[1]);cx.lineTo(W-R,q[1]);cx.stroke();cx.setLineDash([]);
  rd.textContent=a.text;rd.style.display="block";var r=cv.getBoundingClientRect(),sx=q[0]*r.width/W,sy=q[1]*r.height/H;
  rd.style.left=(sx+14+rd.offsetWidth>r.width?sx-14-rd.offsetWidth:sx+14)+"px";rd.style.top=Math.max(0,sy-12-rd.offsetHeight)+"px"}
 cv.addEventListener("mousemove",function(ev){hover(at(ev))});
-cv.addEventListener("mouseleave",function(){rd.style.display="none";if(!drag)draw()});
+cv.addEventListener("mouseleave",function(){rd.style.display="none";if(!drag)blit()});
 cv.addEventListener("mousedown",function(ev){var q=at(ev);if(inPlot(q)){drag=q;ev.preventDefault()}});
 window.addEventListener("mouseup",function(ev){if(!drag)return;var q=at(ev),d=drag;drag=null;
- if(Math.abs(q[0]-d[0])>6&&Math.abs(q[1]-d[1])>6)V=[ix(Math.min(d[0],q[0])),ix(Math.max(d[0],q[0])),iy(Math.max(d[1],q[1])),iy(Math.min(d[1],q[1]))];draw()});
+ if(Math.abs(q[0]-d[0])>6&&Math.abs(q[1]-d[1])>6){V=[ix(Math.min(d[0],q[0])),ix(Math.max(d[0],q[0])),iy(Math.max(d[1],q[1])),iy(Math.min(d[1],q[1]))];draw()}else blit()});
 cv.addEventListener("dblclick",function(){V=full();draw()});
 cv.addEventListener("wheel",function(ev){var q=at(ev);ev.preventDefault();var f=ev.deltaY>0?1.25:0.8,cxv=ix(Math.min(Math.max(q[0],L),W-R)),cyv=iy(Math.min(Math.max(q[1],T),H-B));
  var onX=q[1]>H-B,onY=q[0]<L;if(!onY){V[0]=cxv-(cxv-V[0])*f;V[1]=cxv+(V[1]-cxv)*f}if(!onX){V[2]=cyv-(cyv-V[2])*f;V[3]=cyv+(V[3]-cyv)*f}draw()},{passive:false});

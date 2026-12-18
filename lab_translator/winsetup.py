@@ -311,12 +311,14 @@ def quote_exe(path, shell: str = "cmd") -> str:
     return f'& "{path}"' if "powershell" in shell.lower() or "pwsh" in shell.lower() else f'"{path}"'
 
 
-def this_host() -> str:
+def this_host(limit_s: float | None = None) -> str:
     """The PC's full name (brkrspc-dsx.mit.edu): a short name resolves only where the other computer's DNS search
-    list has the domain."""
+    list has the domain. Bounded via tls._within so offline LANs or macOS without reverse DNS do not stall."""
     import socket
-    full = socket.getfqdn()
-    return full if "." in full else socket.gethostname()
+    from . import tls
+    host = socket.gethostname()
+    full = tls._within(socket.getfqdn, host, limit_s=limit_s) or host
+    return full if "." in full else host
 
 
 def _machine_path() -> list:

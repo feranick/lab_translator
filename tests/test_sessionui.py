@@ -133,7 +133,24 @@ def test_bridge_line_and_log_tail(tmp_path):
     assert sessionui.bridge_line(None) == "starting" and sessionui.bridge_line({"state": "stopped"}) == "stopped"
     (tmp_path / "bridge.log").write_text("".join(f"line {i}\n" for i in range(10)), encoding="utf-8")
     assert sessionui.log_tail(tmp_path) == [f"line {i}" for i in range(4, 10)]
+    assert sessionui.log_tail(tmp_path, n=0) == []
     assert sessionui.log_tail(tmp_path / "none") == []
+    # Large log (> 4 KB) with UTF-8: EOF seek returns the last n lines intact
+    big = tmp_path / "big"
+    big.mkdir()
+    (big / "bridge.log").write_text("".join(f"2026-12-18T12:00:00 {i:04d} status ok 0.01s µA \n" for i in range(1500)),
+                                     encoding="utf-8")
+    tail = sessionui.log_tail(big)
+    assert len(tail) == sessionui.LOG_LINES
+    assert tail == [f"2026-12-18T12:00:00 {i:04d} status ok 0.01s µA" for i in range(1494, 1500)]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "bridge.log").write_text("", encoding="utf-8")
+    assert sessionui.log_tail(empty) == []
+    # Explicit monotonic-clock now/asked_at works alongside wall-clock default
+    t_wait = sessionui.single_texts("fakt", "the Fake", "1", {"state": "idle"}, VIEW, [], now=100.0, asked_at=98.0)
+    t_ready = sessionui.single_texts("fakt", "the Fake", "1", {"state": "idle"}, VIEW, [], now=100.0, asked_at=96.0)
+    assert not t_wait["yes"] and t_ready["yes"]
 
 
 def test_the_facility_window_can_open_minimized():

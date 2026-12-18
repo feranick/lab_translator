@@ -83,6 +83,19 @@ def test_the_claude_app_s_entry_over_ssh(tmp_path, monkeypatch):
     assert W.ssh_shell() in ("cmd",) or os.name == "nt"
 
 
+def test_this_host_bounds_slow_fqdn(monkeypatch):
+    """Tier 2: winsetup.this_host() bounds socket.getfqdn() via tls._within so offline LANs / macOS do not stall."""
+    release = threading.Event()
+    monkeypatch.setattr("socket.gethostname", lambda: "lab-pc")
+    monkeypatch.setattr("socket.getfqdn", lambda: (release.wait(5), "late.example.org")[1])
+    t0 = time.monotonic()
+    try:
+        assert W.this_host(limit_s=0.05) == "lab-pc"
+        assert time.monotonic() - t0 < 0.5
+    finally:
+        release.set()
+
+
 def test_precompile_and_tk(tmp_path, capsys):
     site = tmp_path / "python" / "Lib" / "site-packages"
     (site / "pkg").mkdir(parents=True)

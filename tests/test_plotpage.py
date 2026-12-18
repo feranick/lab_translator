@@ -200,6 +200,8 @@ def test_a_map_is_checked_and_ordered():
 def test_the_colour_scale_and_levels():
     assert M.colour(0) == "#440154" and M.colour(1) == "#fde725" and M.colour(0.5) == "#21918c"
     assert M.colour(None) == M.NO_VALUE
+    for t in (None, 0, 0.3, 0.5, 0.77, 1):
+        assert "#" + M.rgb_bytes(t).hex() == M.colour(t) and bytes(M.rgb(t)) == M.rgb_bytes(t)
     assert M.norm(5, 0, 10) == 0.5 and M.norm(-3, 0, 10) == 0 and M.norm(20, 0, 10) == 1
     assert M.norm(100, 1, 10000, log=True) == 0.5 and M.norm(0, 1, 100, log=True) is None
     assert M.levels(1, 6, 4) == [2, 3, 4, 5] and M.levels(1, 1000, 2, log=True) == pytest.approx([10, 100])
