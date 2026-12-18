@@ -92,9 +92,19 @@ def test_an_update_in_progress_ends_{{ tool }}_at_once(tmp_path, monkeypatch):
 
 
 def test_the_guides_link_repository_files_at_this_tag():
+    """labt 2026.12.18.3: every relative link that is not a shipped guide goes to the repository at the tag (a
+    script and a JSON stayed broken while only .md links went)."""
     b = build_installer()
     html = b.doc_links_to_repo('<a href="planning.md#x">p</a> <a href="INSTALL.html">i</a>', ver="2026.01.01.1")
     assert "/blob/2026.01.01.1/planning.md#x" in html and 'href="INSTALL.html"' in html
+    links = {"tools/read_sops.ps1": "/blob/V/tools/read_sops.ps1", "docs/commands.json#k": "/blob/V/docs/commands.json#k",
+             "./tests/data/x.json": "/blob/V/tests/data/x.json", "examples/": "/tree/V/examples",
+             "./": "/tree/V"}
+    for link, to in links.items():
+        assert b.doc_links_to_repo(f'<a href="{link}">x</a>', ver="V") == f'<a href="{b.REPO}{to}">x</a>', link
+    for link in ("#section", "README.html#a", "INSTALL.md", "https://example.org/a.json", "mailto:x@example.org",
+                 "/abs", "../outside.md"):
+        assert b.doc_links_to_repo(f'<a href="{link}">x</a>', ver="V") == f'<a href="{link}">x</a>', link
 
 
 def test_the_installer_s_files_are_there():
