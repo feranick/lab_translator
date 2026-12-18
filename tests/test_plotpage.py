@@ -251,7 +251,7 @@ def test_the_map_page_works_in_a_browser_with_no_network(tmp_path):     # pragma
             def at(xv, yv):
                 v = pg.evaluate("plotpage.view()")
                 return (box["x"] + (84 + (xv - v[0]) / (v[1] - v[0]) * 704) * box["width"] / 900,
-                        box["y"] + (468 - (yv - v[2]) / (v[3] - v[2]) * 452) * box["height"] / 520)
+                        box["y"] + (468 - (yv - v[2]) / (v[3] - v[2]) * 436) * box["height"] / 520)   # T=32, B=52
             pg.mouse.move(*at(450, 350))
             assert pg.locator("#read").inner_text() == "emission (nm) 449.75 · excitation (nm) 350 · 9999.31 counts"
             pg.mouse.move(*at(400, 300))

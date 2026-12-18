@@ -361,8 +361,9 @@ def map_of(data: dict | None) -> dict | None:
 
 
 def map_margins(w: int) -> tuple[int, int, int, int]:
-    """The plot's margins for a map: room on the right for the colour bar and its numbers."""
-    return L + 8, 104, T, B + 4
+    """The plot's margins for a map: room on the right for the colour bar and its numbers, and above it for the unit
+    (clear of the top number, which is centred on the bar's top)."""
+    return L + 8, 104, T + 12, B + 4
 
 
 def map_ppm(m: dict, view: tuple, w: int, h: int, lo: float, hi: float, log: bool = False) -> tuple:
@@ -465,7 +466,7 @@ def map_layout(data: dict | None, w: int, h: int, view: tuple | None = None, lo:
     for v in lv:
         ops.append(("rect", bx, by(v), bx + BAR_W, by(v) + 1, "", "white"))
     if d.get("unit"):
-        ops.append(("text", bx + BAR_W / 2, top - 4, str(d["unit"]), "s", INK))
+        ops.append(("text", bx + BAR_W / 2, top - 12, str(d["unit"]), "s", INK))
     return ops
 
 

@@ -396,7 +396,7 @@ textarea{width:100%;height:8em;font:11px monospace}
 "use strict";
 var el=function(i){return document.getElementById(i)},raw=el("plotdata").textContent,D=JSON.parse(raw);
 var VIR=["#440154","#472d7b","#3b528b","#2c728e","#21918c","#28ae80","#5ec962","#addc30","#fde725"],NOV="#eeeeee";
-var W=900,H=520,L=84,R=112,T=16,B=52,cv=el("plot"),cx=cv.getContext("2d"),dpr=window.devicePixelRatio||1;
+var W=900,H=520,L=84,R=112,T=32,B=52,cv=el("plot"),cx=cv.getContext("2d"),dpr=window.devicePixelRatio||1;
 cv.width=W*dpr;cv.height=H*dpr;cx.scale(dpr,dpr);
 function crc32(s){var t=crc32.t;if(!t){t=crc32.t=[];for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}}
  var c=-1;for(var i=0;i<s.length;i++)c=(c>>>8)^t[(c^s.charCodeAt(i))&255];return((c^-1)>>>0).toString(16).padStart(8,"0")}
@@ -468,7 +468,7 @@ function draw(){var r=range(),lo=r[0],hi=r[1],log=isLog();cx.clearRect(0,0,W,H);
  var bt=[];if(log){for(var e=Math.ceil(Math.log10(lo));e<=Math.floor(Math.log10(hi));e++)bt.push(Math.pow(10,e));if(bt.length<2)bt=[lo,hi]}else bt=nice(lo,hi,5).v.filter(function(v){return v>=lo&&v<=hi});
  bt.forEach(function(v){var yy=by(v);cx.fillRect(bx+bw,yy,4,1);cx.fillText(sig(v),bx+bw+6,yy)});
  if(segs.length)levels(lo,hi,+el("nlev").value||8,log).forEach(function(v){var yy=by(v);cx.fillStyle="#fff";cx.fillRect(bx,yy,bw,1)});
- cx.fillStyle="#444";cx.textAlign="center";cx.textBaseline="bottom";cx.fillText(unit,bx+bw/2,T-2>10?T-2:12)}
+ cx.fillStyle="#444";cx.textAlign="center";cx.textBaseline="bottom";cx.fillText(unit,bx+bw/2,T-12)}   // above the top number (centred on T), not on it
 function at(ev){var r=cv.getBoundingClientRect();return[(ev.clientX-r.left)*W/r.width,(ev.clientY-r.top)*H/r.height]}
 function inPlot(q){return q[0]>=L&&q[0]<=W-R&&q[1]>=T&&q[1]<=H-B}
 function near(c,v){var lo=0,hi=c.length-1;if(v<=c[0])return 0;if(v>=c[hi])return hi;while(hi-lo>1){var m=(lo+hi)>>1;if(c[m]<v)lo=m;else hi=m}return v-c[lo]<=c[hi]-v?lo:hi}

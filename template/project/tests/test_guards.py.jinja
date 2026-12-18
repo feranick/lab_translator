@@ -272,6 +272,30 @@ def test_the_mcp_server_starts_without_the_instrument_s_libraries():
     assert out.stdout.strip() == "[]", out.stdout
 
 
+def test_the_mcp_server_reports_its_version():
+    """duettat (labt 2026.12.18.1): serverInfo.version was "" (SDK 2.x's default). The answer to initialize, over
+    stdio as the Claude app starts it, names {{ tool }}'s own __version__."""
+    import subprocess
+    import sys
+    import threading
+    import pytest
+    pytest.importorskip("mcp")
+    import {{ package }}
+    p = subprocess.Popen([sys.executable, "-c", "from {{ package }}.mcp_server import server; server.run()"],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, encoding="utf-8")
+    threading.Timer(60, p.kill).start()
+    try:
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}) + "\n")
+        p.stdin.flush()
+        info = json.loads(p.stdout.readline())["result"]["serverInfo"]
+    finally:
+        p.kill()
+        p.wait()
+    assert info["name"] == "{{ tool }}" and info["version"] == {{ package }}.__version__
+
+
 def test_long_lists_reach_the_chat_compacted(monkeypatch):
     """instront: at most 30 readings in an answer; the full data in the request's results."""
     from {{ package }} import mcp_server, runner
