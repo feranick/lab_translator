@@ -72,4 +72,4 @@ the same reusable workflow each translator calls for its own (the script, the ex
 programs for Windows, Apple Silicon, Intel Macs and Linux, the Windows setup; the one-line installer tested from the
 built files, the setup installed and removed silently), all attached to the release.
 
-Development: `pip install -e ".[test]"`, `pytest`. Python 3.10 or later; Node 22 for the Node client's tests.
+Development: `pip install -e ".[test]"`, `pytest`. Python 3.12 or later; Node 22 for the Node client's tests.

@@ -63,6 +63,21 @@ def test_stale_lock_is_taken(tmp_path):
     assert codes.Codes(f).new()
 
 
+def test_lock_timeout_uses_monotonic_clock(tmp_path, monkeypatch):
+    """Codes._locked() wait timeout uses time.monotonic(), not wall-clock time.time()."""
+    import time
+    f = tmp_path / "p.json"
+    lk = tmp_path / "p.json.lock"
+    lk.write_text("", encoding="utf-8")
+    frozen = lk.stat().st_mtime
+    monkeypatch.setattr(time, "time", lambda: frozen)        # frozen wall clock: lock stays fresh, wall wait would hang
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError, match="locked"):
+        with codes.Codes(f)._locked(wait_s=0.05):
+            pass
+    assert time.monotonic() - t0 < 1.0
+
+
 def test_shown_and_reasons():
     assert codes.shown("K7QM3XRA") == "K7QM-3XRA"
     assert set(codes.REASONS) == {"none", "used", "void", "expired", "wrong"}

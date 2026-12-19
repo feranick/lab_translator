@@ -479,7 +479,7 @@ Both instruments already run in facility mode. After the update, on each PC:
 
 ### Step 10. labt-client replaces the translator's client; the translator releases its own
 
-1. Facility users install labt-client once per computer, as labt's [USER_GUIDE.md](USER_GUIDE.md) says. Decided at
+1. Facility users install labt-client once per computer, as labt's [USER_GUIDE.md](../../USER_GUIDE.md) says. Decided at
    the DSX (2026-12-09), in this order:
    - **The entry for any instrument is the default**, from **labt's** releases (`labt-client.mcpb`,
      `labt-client-setup.exe`, `install-labt-client.sh`). Most people use one instrument at a time. Chat apps read a
@@ -539,7 +539,7 @@ Both instruments already run in facility mode. After the update, on each PC:
 
 ### Step 11. Documents
 
-USER_GUIDE: for facility users, point at labt's [USER_GUIDE.md](USER_GUIDE.md) for labt-client (which entry, every
+USER_GUIDE: for facility users, point at labt's [USER_GUIDE.md](../../USER_GUIDE.md) for labt-client (which entry, every
 chat app, pairing, the restart, several instruments, troubleshooting) and keep only what is the instrument's own:
 what to have ready at the PC (the instrument's software open, the sample), what its studies are, its go-ahead
 questions, its limits; do not repeat labt's text (it changes with labt). ADMIN_GUIDE (`admin init` again after the update,

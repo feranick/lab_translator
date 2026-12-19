@@ -62,7 +62,11 @@ def with_plot_page(f: Path, name: str, res: dict) -> dict:
     p = dict(res["plot"], title=res["plot"].get("title") or name)
     meta = {"instrument": "{{ title }}", "request": R.request(f).get("id", f.name), "study": name,
             "written": time.strftime("%Y-%m-%d %H:%M:%S")}
-    plotpage.write_plot(Path(f) / name / "plot.html", p, meta, tool="{{ tool }} " + __version__)
+    try:
+        plotpage.write_plot(Path(f) / name / "plot.html", p, meta, tool="{{ tool }} " + __version__)
+    except (OSError, ValueError, TypeError) as ex:           # the study's result stands without its page (ftirt)
+        out["plot_error"] = f"the plot page was not written: {ex}"
+        return out
     out["plot_file"] = f"{name}/plot.html"
     return out
 

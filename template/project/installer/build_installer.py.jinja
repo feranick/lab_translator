@@ -6,10 +6,10 @@
 Runs on Windows, macOS or Linux with Python 3.14+ and pip (dsxt's build_installer.py, itself from phnt's). It:
   1. takes python.org's embeddable Python for 64-bit Windows (downloaded once to build/installer/cache, or
      --python-zip FILE) and turns on its site-packages ('import site' in its ._pth file);
-  2. builds the {{ package | replace('_', '-') }} wheel and installs it, with its extra mcp and every dependency (labt, numpy),
-     as Windows wheels into that Python's Lib/site-packages (pip --platform win_amd64: no compiler, nothing runs
-     at install time). TEMPLATE: what the instrument needs at the PC that cannot be shipped (instront compiles a
-     helper there against the vendor's installed API, in winsetup.instrument_checks);
+  2. builds the {{ package | replace('_', '-') }} wheel and installs it, with its extra mcp and every dependency (labt,
+     and the instrument's libraries), as Windows wheels into that Python's Lib/site-packages (pip --platform win_amd64:
+     no compiler, nothing runs at install time). TEMPLATE: what the instrument needs at the PC that cannot be shipped
+     (instront compiles a helper there against the vendor's installed API, in winsetup.instrument_checks);
   3. adds tkinter (labt's session window on a facility PC), which the embeddable Python lacks: Lib/tkinter,
      _tkinter.pyd, the Tcl/Tk DLLs and the tcl folder, copied from a full Windows Python of the same version
      (--tk-from FOLDER; by default the Python running this script when it is Windows' and the same X.Y, as on
@@ -50,7 +50,7 @@ EXTRAS = "mcp"
 # on macOS or Linux would leave them out
 WINDOWS_ONLY = ["pywin32>=306", "colorama"]               # the MCP SDK's and click's, on Windows
 DOCS = ["README.md", "INSTALL.md"]                          # TEMPLATE: TESTING.md when it exists
-SLIM = ("numpy",)                                          # its test suite: never imported
+SLIM = ()                                                  # TEMPLATE: packages whose test suites to drop, e.g. ("numpy",)
 
 CSS = """body{font-family:Segoe UI,system-ui,sans-serif;max-width:1000px;margin:2em auto;padding:0 1em;line-height:1.5;
 color:#1d1d1f}code,pre{font-family:Consolas,monospace;background:#f3f3f3}pre{padding:.8em;overflow-x:auto}
@@ -220,7 +220,7 @@ def doc_links_to_repo(body: str, ver: str | None = None, shipped=None) -> str:
                 or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path)):   # an anchor, a guide, http:, mailto:, ...
             return m.group(0)
         norm = posixpath.normpath(path)
-        if norm == ".." or norm.startswith("../"):                # outside the repository: nothing to point at
+        if norm in keep or norm == ".." or norm.startswith("../"):   # a shipped guide (./README.html) or outside the repo
             return m.group(0)
         if norm == ".":
             return f'href="{REPO}/tree/{ver}{frag}"'

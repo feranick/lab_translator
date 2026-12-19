@@ -79,7 +79,7 @@ class Codes:
                 return
             lk = self.path.with_name(self.path.name + ".lock")
             lk.parent.mkdir(parents=True, exist_ok=True)
-            t0 = time.time()
+            t0 = time.monotonic()
             while True:
                 try:
                     os.close(os.open(str(lk), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
@@ -91,7 +91,7 @@ class Codes:
                             continue
                     except OSError:
                         pass
-                    if time.time() - t0 > wait_s:
+                    if time.monotonic() - t0 > wait_s:
                         raise TimeoutError(f"{self.path.name} is locked") from None
                     time.sleep(0.02)
             try:
