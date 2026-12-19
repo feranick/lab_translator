@@ -44,7 +44,7 @@ L7, L8 passed). ls6t and phnt are moving, each following the white paper [ADOPTI
 
 ## labt-client for facility users
 
-The user's guide: [USER_GUIDE.md](USER_GUIDE.md). In short, once per computer:
+The user's guide: [USER_GUIDE.md](USER_GUIDE.md). The administrator's guide (a facility PC, the admin page, the certificate, SSH): [lab_translator/guides/ADMIN_GUIDE.md](lab_translator/guides/ADMIN_GUIDE.md), installed with every translator made from the template (2026.12.19.4). In short, for users, once per computer:
 
 | Chat app | Any instrument, one at a time (most people): labt's [releases](https://github.com/feranick/lab_translator/releases/latest) | One entry per instrument (several at once): each instrument's own releases |
 |---|---|---|

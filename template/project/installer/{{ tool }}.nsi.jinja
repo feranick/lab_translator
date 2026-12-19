@@ -4,7 +4,7 @@
 ; docs\, examples\. Per machine, as dsxt's (its model): an administrator installs it in C:\Program Files\{{ tool }} for
 ; every account; {{ tool }} and {{ tool }}-mcp on the machine's PATH (every account, SSH logins); the Start menu for every
 ; account ({{ tool }} session: the session window, which runs the bridge, shows the request and STOP, and on a
-; facility PC pairs users' chats; {{ tool }} PowerShell, the guides; the admin page and Uninstall for administrators
+; facility PC pairs users' chats; {{ tool }} PowerShell, the guides; the admin page, their guide and Uninstall for administrators
 ; only); optionally the session at log-in. Each account keeps its own profile and results (~\{{ tool }}, ~\{{ tool }}_runs). Python does the rest
 ; ({{ package }}.winsetup): checks, the instrument's own (TEMPLATE: winsetup.instrument_checks), precompiling, PATH,
 ; connect.txt. The facility session's port ({{ port }}, TCP) is opened in the firewall for users' chats (an optional
@@ -272,6 +272,8 @@ Section "Start menu for every account" SecMenu
   CreateShortcut "$SMPROGRAMS\{{ tool }}\Connect from another computer (SSH).lnk" "$INSTDIR\connect.txt"
   CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} admin page.lnk" "$INSTDIR\bin\{{ tool }}.cmd" "admin" "$INSTDIR\python\python.exe" 0
   !insertmacro AdminsOnly "$SMPROGRAMS\{{ tool }}\{{ tool }} admin page.lnk"
+  CreateShortcut "$SMPROGRAMS\{{ tool }}\{{ tool }} guide for administrators.lnk" "$INSTDIR\docs\ADMIN_GUIDE.html"
+  !insertmacro AdminsOnly "$SMPROGRAMS\{{ tool }}\{{ tool }} guide for administrators.lnk"
   CreateShortcut "$SMPROGRAMS\{{ tool }}\Uninstall {{ tool }}.lnk" "$INSTDIR\uninstall.exe"
   !insertmacro AdminsOnly "$SMPROGRAMS\{{ tool }}\Uninstall {{ tool }}.lnk"
 SectionEnd
@@ -356,7 +358,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The {{ tool }} commands, the session window with the bridge to {{ software }}, the facility's pairing and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "{{ tool }} and {{ tool }}-mcp for every account, also over SSH (the Claude app's entry is then simply {{ tool }}-mcp)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} session, {{ tool }} view (the data, live), {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: {{ tool }} session, {{ tool }} view (the data, live), {{ tool }} PowerShell, the guides, Connect from another computer. Administrators only: the admin page, their guide, Uninstall."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "{{ tool }} session on the common desktop: every account that logs on to this PC sees it."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The session window (and its bridge) opens minimized at every log-in, in the desktop where {{ software }} runs. Off: open it from the Start menu, or with {{ tool }} bridge start over SSH."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFirewall} "A facility PC ({{ tool }} admin init): the firewall lets users' chats reach {{ tool }} session on TCP {{ port }} (every network: domain, private and public; this setup's Python only). Off: no one else can pair."

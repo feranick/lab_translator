@@ -212,7 +212,7 @@ def doc_links_to_repo(body: str, ver: str | None = None, shipped=None) -> str:
     (docs/commands.json, test data), a folder (labt 2026.12.18.3: only .md links went before). The guides sit at the
     repository's root, as DOCS names them; `shipped`: the links that stay (default: DOCS, as .html and .md)."""
     ver = ver or version()
-    keep = set(shipped) if shipped is not None else {d for n in DOCS for d in (n, n[:-3] + ".html")}
+    keep = set(shipped) if shipped is not None else {d for n in [*DOCS, *LABT_DOCS] for d in (n, n[:-3] + ".html")}
 
     def to_repo(m):
         path, frag = m.group(1), m.group(2) or ""
@@ -229,8 +229,37 @@ def doc_links_to_repo(body: str, ver: str | None = None, shipped=None) -> str:
     return re.sub(r'href="([^"#]*)(#[^"]*)?"', to_repo, body)
 
 
-def render_docs(dest: Path) -> None:
-    """The guides as Markdown and HTML (the HTML opens with a double click on any Windows PC)."""
+LABT_DOCS = ("ADMIN_GUIDE.md",)   # labt's guides, from the labt the setup carries (lab_translator/guides)
+
+
+def labt_guide(text: str) -> str:
+    """A labt guide as this translator's: its name, its variables' prefix and its port in place of labt's words, and
+    without what only labt's copy says (between <!-- labt only ... --> and <!-- /labt only -->)."""
+    text = re.sub(r"<!-- labt only.*?<!-- /labt only -->\n*", "", text, flags=re.S)
+    return text.replace("<tool>", "{{ tool }}").replace("<PREFIX>", "{{ prefix }}").replace("<port>", "{{ port }}")
+
+
+def guide_sources(labt_guides: Path | None = None) -> list:
+    """[(name, text)]: this translator's guides (DOCS), then labt's (LABT_DOCS) from `labt_guides` (the staged labt's
+    lab_translator/guides; default: the labt this Python has), when there (labt 2026.12.19.4: the administrator's
+    guide)."""
+    out = [(n, (ROOT / n).read_text(encoding="utf-8")) for n in DOCS]
+    if labt_guides is None:
+        import importlib.util
+        spec = importlib.util.find_spec("lab_translator")
+        labt_guides = Path(spec.origin).parent / "guides" if spec and spec.origin else None
+    for n in LABT_DOCS:
+        p = Path(labt_guides) / n if labt_guides else None
+        if p and p.is_file():
+            out.append((n, labt_guide(p.read_text(encoding="utf-8"))))
+        else:
+            log(f"labt's {n} not found ({p}): not in the setup")
+    return out
+
+
+def render_docs(dest: Path, labt_guides: Path | None = None) -> None:
+    """The guides as Markdown and HTML (the HTML opens with a double click on any Windows PC): this translator's and
+    labt's (guide_sources)."""
     import importlib
     tools = BUILD / "tools"
     sys.path.insert(0, str(tools))
@@ -242,11 +271,12 @@ def render_docs(dest: Path) -> None:
         importlib.invalidate_caches()
         markdown = importlib.import_module("markdown")
     dest.mkdir(parents=True, exist_ok=True)
-    for name in DOCS:
-        src = ROOT / name
-        shutil.copy2(src, dest / name)
-        body = markdown.markdown(src.read_text(encoding="utf-8"), extensions=["tables", "fenced_code", "toc"])
-        body = re.sub(r'href="(' + "|".join(re.escape(d[:-3]) for d in DOCS) + r')\.md(#[^"]*)?"',
+    sources = guide_sources(labt_guides)
+    names = [n for n, _ in sources]
+    for name, text in sources:
+        (dest / name).write_text(text, encoding="utf-8")
+        body = markdown.markdown(text, extensions=["tables", "fenced_code", "toc"])
+        body = re.sub(r'href="(' + "|".join(re.escape(d[:-3]) for d in names) + r')\.md(#[^"]*)?"',
                       lambda m: f'href="{m.group(1)}.html{m.group(2) or ""}"', body)
         body = doc_links_to_repo(body)
         title = name[:-3]
@@ -280,7 +310,7 @@ def stage(a, ver: str) -> tuple[Path, bool]:
     if a.require_tk and not has_tk:
         raise SystemExit("--require-tk: the staged Python has no working tkinter (see above)")
     shutil.copytree(HERE / "bin", st / "bin")
-    render_docs(st / "docs")
+    render_docs(st / "docs", st / "python" / "Lib" / "site-packages" / "lab_translator" / "guides")
     shutil.copytree(ROOT / "examples", st / "examples")
     (st / "VERSION.txt").write_text(f"{{ package | replace('_', '-') }} {ver}\n", encoding="utf-8")
     size = sum(f.stat().st_size for f in st.rglob("*") if f.is_file())

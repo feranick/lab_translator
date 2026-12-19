@@ -91,6 +91,21 @@ def test_an_update_in_progress_ends_{{ tool }}_at_once(tmp_path, monkeypatch):
     importlib.reload({{ package }})
 
 
+def test_labt_s_guides_travel_with_the_setup(tmp_path):
+    """labt 2026.12.19.4: the administrator's guide (labt's lab_translator/guides) goes in the setup beside this
+    translator's guides, with {{ tool }}'s name, prefix and port; the Start menu has it for administrators."""
+    b = build_installer()
+    (tmp_path / "ADMIN_GUIDE.md").write_text("# Admin\n<!-- labt only: x -->\n`<tool>` names any\n<!-- /labt only -->\n"
+                                             "`<tool> admin` `<PREFIX>_FACILITY` port `<port>`\n", encoding="utf-8")
+    src = dict(b.guide_sources(tmp_path))
+    assert list(src)[:len(b.DOCS)] == list(b.DOCS) and "ADMIN_GUIDE.md" in src
+    assert src["ADMIN_GUIDE.md"] == "# Admin\n`{{ tool }} admin` `{{ prefix }}_FACILITY` port `{{ port }}`\n"
+    assert "ADMIN_GUIDE.md" not in dict(b.guide_sources(tmp_path / "none"))      # an older labt: left out
+    assert b.doc_links_to_repo('<a href="ADMIN_GUIDE.html#x">a</a>', ver="V") == '<a href="ADMIN_GUIDE.html#x">a</a>'
+    nsi = (INSTALLER / "{{ tool }}.nsi").read_text(encoding="utf-8")
+    assert '"$SMPROGRAMS\\{{ tool }}\\{{ tool }} guide for administrators.lnk" "$INSTDIR\\docs\\ADMIN_GUIDE.html"' in nsi
+
+
 def test_the_guides_link_repository_files_at_this_tag():
     """labt 2026.12.18.3: every relative link that is not a shipped guide goes to the repository at the tag (a
     script and a JSON stayed broken while only .md links went)."""

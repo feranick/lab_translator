@@ -14,7 +14,8 @@ at the PC) goes in the sections below as it is found; `planning.md` keeps the da
 - An account with Administrator rights for the installation (the setup asks Windows for them).
 - For the Claude app on another computer: Windows' OpenSSH Server (Settings > System > Optional features), and the
   other computer's SSH key in the account's `authorized_keys` (an administrator account:
-  `C:\ProgramData\ssh\administrators_authorized_keys`).
+  `C:\ProgramData\ssh\administrators_authorized_keys`). Step by step: the
+  [administrator's guide](https://github.com/feranick/lab_translator/blob/main/lab_translator/guides/ADMIN_GUIDE.md), section 5 (installed beside this guide as ADMIN_GUIDE.html).
 
 Nothing else: the setup carries its own Python and every package.
 
@@ -29,7 +30,7 @@ Nothing else: the setup carries its own Python and every package.
 |---|---|---|
 | {{ tool }} (required) | `C:\Program Files\{{ tool }}`: the commands, the MCP server, a private Python with every package, the guides and examples | on |
 | Add {{ tool }} to every account's PATH | `{{ tool }}` and `{{ tool }}-mcp` in any terminal, also over SSH | on |
-| Start menu for every account | {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer; for administrators, the admin page and Uninstall | on |
+| Start menu for every account | {{ tool }} session, {{ tool }} PowerShell, the guides, Connect from another computer; for administrators, the admin page, their guide and Uninstall | on |
 | Session on every account's desktop | {{ tool }} session on the common desktop (Public Desktop): every account that logs on sees it | on |
 | Start the session at log-in | the session window (with its bridge) at every log-in of every account, minimized | off |
 | Open port {{ port }} for users' chats | the firewall rule for the facility session (a facility PC): every network (domain, private, public), this setup's Python only | on |
@@ -73,6 +74,8 @@ admin page. A user's chat reaches the instrument through a session started at th
 {{ tool }} session: the line and QR code to pair with, and the same bridge, request and STOP), on port {{ port }}.
 The line gives this PC's own name; if users' computers cannot reach the PC by that name (only by its IP, say), set
 the address they can reach on the admin page, under "For users": the session's line and its certificate then carry it.
+The [administrator's guide](https://github.com/feranick/lab_translator/blob/main/lab_translator/guides/ADMIN_GUIDE.md) (Start > {{ tool }} > {{ tool }} guide for administrators) has the rest: the admin
+page, users' accounts and limits, the certificate, SSH.
 
 ## 6. Uninstall
 
