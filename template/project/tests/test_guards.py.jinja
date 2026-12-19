@@ -301,13 +301,16 @@ def test_the_mcp_server_reports_its_version():
     p = subprocess.Popen([sys.executable, "-c", "from {{ package }}.mcp_server import server; server.run()"],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          text=True, encoding="utf-8")
-    threading.Timer(60, p.kill).start()
+    stop = threading.Timer(60, p.kill)        # a hung server ends; a daemon, cancelled below: pytest exits at once
+    stop.daemon = True
+    stop.start()
     try:
         p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}}) + "\n")
         p.stdin.flush()
         info = json.loads(p.stdout.readline())["result"]["serverInfo"]
     finally:
+        stop.cancel()
         p.kill()
         p.wait()
     assert info["name"] == "{{ tool }}" and info["version"] == {{ package }}.__version__
