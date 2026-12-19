@@ -78,16 +78,33 @@ def product(tool: str | None) -> str:
     return f"labt-client-{tool}" if tool else "labt-client"
 
 
+_MAPS = ("properties", "patternProperties", "$defs", "definitions")      # keys whose keys are names, not schema words
+
+
+def plain_schema(s):
+    """An input schema without its "title" labels (pydantic's "Request", "get_fileArguments"): MCP SDK 2.4.0 stopped
+    writing them, and a list made before it would read as changed (labt 2026.12.19.1, macOS CI). An argument named
+    "title" is kept: only a schema's own label goes."""
+    if isinstance(s, list):
+        return [plain_schema(x) for x in s]
+    if not isinstance(s, dict):
+        return s
+    return {k: ({n: plain_schema(v) for n, v in s[k].items()} if k in _MAPS and isinstance(s[k], dict)
+                else plain_schema(s[k]))
+            for k in s if not (k == "title" and isinstance(s[k], str))}
+
+
 def read_tools(tools) -> list:
-    """A tool list: a list, or a JSON file of one. Only names, descriptions and input schemas are kept."""
+    """A tool list: a list, or a JSON file of one. Only names, descriptions and input schemas are kept (the schemas
+    without their "title" labels: plain_schema)."""
     if tools is None:
         return []
     if not isinstance(tools, list):
         tools = json.loads(Path(tools).read_text(encoding="utf-8"))
     if not isinstance(tools, list) or not all(isinstance(t, dict) and t.get("name") for t in tools):
         raise SystemExit("--tools: a JSON list of tools, each with a name (python -m lab_translator.build_client tools)")
-    return [{k: t[k] for k in ("name", "description", "inputSchema") if k in t} for t in tools
-            if t["name"] not in LOCAL]
+    return [{k: (plain_schema(t[k]) if k == "inputSchema" else t[k]) for k in ("name", "description", "inputSchema")
+             if k in t} for t in tools if t["name"] not in LOCAL]
 
 
 def script(tool: str | None = None, tools: list | None = None, title: str | None = None,

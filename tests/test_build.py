@@ -133,6 +133,37 @@ def test_stale_tools(tmp_path, tools_file):
     assert B.stale_tools(tmp_path / "missing.json", Inst) == ["new_tool", "run_studies", "study_format"]
 
 
+def test_a_list_made_before_mcp_2_4_is_current(tmp_path):
+    """macOS CI, 2026-12-19 (labt 2026.12.19.1): mcp 2.4.0 writes input schemas without pydantic's "title" labels,
+    and every tool of a list made before it read as changed. The labels are left out on both sides; an argument named
+    "title" is not a label and stays."""
+    old = {"name": "get_file", "description": "A file.", "inputSchema": {
+        "type": "object", "title": "get_fileArguments", "required": ["request", "title"],
+        "properties": {"request": {"title": "Request", "type": "string"},
+                       "title": {"title": "Title", "type": "string"},
+                       "opts": {"anyOf": [{"$ref": "#/$defs/O"}, {"type": "null"}], "title": "Opts"}},
+        "$defs": {"O": {"title": "O", "type": "object", "properties": {"title": {"type": "string"}}}}}}
+    new = {"name": "get_file", "description": "A file.", "inputSchema": {
+        "type": "object", "required": ["request", "title"],
+        "properties": {"request": {"type": "string"}, "title": {"type": "string"},
+                       "opts": {"anyOf": [{"$ref": "#/$defs/O"}, {"type": "null"}]}},
+        "$defs": {"O": {"type": "object", "properties": {"title": {"type": "string"}}}}}}
+    assert B.read_tools([old]) == B.read_tools([new]) == [new]
+    f = tmp_path / "tools.json"
+    f.write_text(json.dumps([old]), encoding="utf-8")
+
+    class Inst:
+        tool = "fake"
+
+        class tools:
+            @staticmethod
+            def list():
+                return [new]
+    assert B.stale_tools(f, Inst) == []
+    Inst.tools.list = staticmethod(lambda: [dict(new, inputSchema=dict(new["inputSchema"], required=["request"]))])
+    assert B.stale_tools(f, Inst) == ["get_file"]
+
+
 def test_semver_and_nsis_version():
     assert B.semver("2026.12.09.5") == "2026.1209.5" and B.nsis_version("2026.12.09.25") == "2026.12.9.25"
 

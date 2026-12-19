@@ -1,4 +1,6 @@
 """MCPTools: the translator's own MCP server's tools, served by the session (mcp 1.x FastMCP or 2.x MCPServer)."""
+import json
+
 import pytest
 
 from lab_translator import sessions
@@ -36,7 +38,7 @@ def test_lists_and_calls_only_the_user_tools():
     assert set(tools) == {"study_format", "add"}
     assert tools["add"]["inputSchema"]["required"] == ["a"] and tools["add"]["description"] == "Adds."
     r = t.call("add", {"a": 1})
-    assert not r.get("isError") and '"sum": 3' in r["content"][0]["text"].replace("\n", "").replace("  ", " ")
+    assert not r.get("isError") and json.loads(r["content"][0]["text"]) == {"sum": 3}   # mcp 2.4.0: compact JSON
     bad = t.call("add", {"a": "x"})
     assert bad.get("isError") or "error" in bad["content"][0]["text"].lower()
     assert t.call("admin_only", {})["isError"]
