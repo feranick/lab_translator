@@ -99,6 +99,17 @@ class Local:
                "auto": tls.line_host(), "in_cert": host in (info.get("dns") or []) + (info.get("ips") or []),
                "fingerprint": tls.short_fingerprint(fp),
                "fingerprint_full": fp, "client": CLIENT}
+        # its end, and whether it should be made again (labt 2026.12.19.5): a user's session cannot renew it (tls\ is
+        # read-only for users) and serves it as it is; Save, here, makes it again (users then pair again). A person's
+        # own certificate (cert.pem) is theirs to renew.
+        end = info.get("not_after")
+        res["not_after"] = f"{end:%Y-%m-%d}" if end else ""
+        res["renew"] = ""
+        if end and cert.name != "cert.pem":
+            nm = tls.names()
+            dns, ips = list(nm["dns"]), list(nm["ips"])
+            tls._extra_names(dns, ips, [given] if given else None)
+            res["renew"] = tls.renewal_reason(info, dns, ips) or ""
         # the rule on the networks this PC is on now, no block rule winning (labt 2026.12.18.2: a rule for domain
         # and private networks used to count on innot's Public network); netsh's words unread: the old check
         progs = tls.setup_programs()
@@ -228,9 +239,9 @@ class Local:
                 if c.get("own") and fac.address() and fac.address() not in c["dns"] + c["ips"]:
                     note = f"; your own certificate (cert.pem) does not list {fac.address()}"
                 elif c.get("made"):
-                    note = "; the session's certificate was made again with it (a new fingerprint)"
+                    note = "; the session's certificate was made again with it (a new fingerprint: every user pairs again)"
             except Exception as e:  # noqa: BLE001
-                note = f"; the certificate was not made again ({type(e).__name__}: {e}): the next session does it"
+                note = f"; the certificate was not made again ({type(e).__name__}: {e}): Save again as an administrator (elevated)"
             self._for_users_cache = None
             return {"ok": True, "change": change + note}
         elif op == "set_admins":
@@ -515,7 +526,7 @@ function render(){
     S.usage.map(r=>`<tr><td>${esc(r.type)}</td><td>${esc(r.user)}</td><td>${esc(r.request||"")}</td><td>${esc(r.start)}</td><td>${esc(r.end)}</td><td class="n">${r.minutes??""}</td><td class="n">${r.acquisition_s??""}</td>${S.usage_columns.map(c=>`<td class="n">${r[c]??""}</td>`).join("")}<td>${esc((r.kinds||[]).join(", "))}</td><td>${esc(r.outcome)}</td></tr>`).join("")+
     `</table></div><p class="tag">${S.usage_total} lines${S.usage_total>S.usage.length?" (the newest "+S.usage.length+" shown; the CSV has all)":""}</p></section>`;
   const fu=S.for_users;
-  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.in_cert===false?` · <span class="err">the certificate does not list ${esc(fu.host)} yet: the next session adds it</span>`:""}${fu.firewall===false?` · <span class="err">${esc(fu.firewall_note||"no firewall rule allows the port")}; in a Command Prompt run as administrator: ${esc(fu.firewall_command)}</span>`:""}.</p>
+  h+=`<section><h2>For users</h2>`+(fu?`<p>Facility users start <b>__TOOL__ session</b> at this PC (Start &gt; __TOOL__ &gt; __TOOL__ session) and type its line in their chat, with labt-client (${esc(fu.client)}). This PC's session: <b>${esc(fu.address)}</b>, certificate fingerprint <b>${esc(fu.fingerprint)}</b> (the line's third part)${fu.not_after?`, valid until ${esc(fu.not_after)}`:""}${fu.renew?` · <span class="err">the certificate should be made again (${esc(fu.renew)}): Save, below, makes it${w.write?"":" (as an administrator, elevated)"}, and every user then pairs again with the new line; until then it goes on working</span>`:""}${fu.in_cert===false?` · <span class="err">the certificate does not list ${esc(fu.host)} yet</span>`:""}${fu.firewall===false?` · <span class="err">${esc(fu.firewall_note||"no firewall rule allows the port")}; in a Command Prompt run as administrator: ${esc(fu.firewall_command)}</span>`:""}.</p>
    <p>The address users' computers reach this PC at: <input type="text" id="addr" value="${esc(fu.given)}" placeholder="${esc(fu.auto)}" ${ro}> ${w.write?`<button id="saveAddr">Save</button>`:""}
    <span class="tag">a host name or an IP; empty: this PC's own name (${esc(fu.auto)}). Set it when that name does not route from users' computers.</span></p>`:`<p class="tag">No session certificate yet: \`__TOOL__ admin init\` makes it.</p>`)+`</section>`;
   h+=`<section><h2>Changes</h2><table>`+S.changes.map(c=>`<tr><td>${esc(c.time)}</td><td>${esc(c.by)}</td><td>${esc(c.change)}</td></tr>`).join("")+`</table></section>`;

@@ -30,6 +30,42 @@ def test_made_again_when_it_ends_soon(tmp_path):
     assert tls.ensure_cert(tmp_path, "dsxt", NM)["made_because"].startswith("it ends")
 
 
+def test_a_users_session_serves_the_certificate_it_cannot_renew(tmp_path, monkeypatch):
+    """labt 2026.12.19.5: the facility folder's tls\\ is read-only for users, so a user's session could not start when
+    the certificate had to be made again (its last 30 days, a new name or IP). It now serves the one there, with
+    `renew` saying why: labt-client pins its fingerprint, not its end nor its names."""
+    import pytest
+    tls.make_cert(tmp_path / "dsxt-cert.pem", tmp_path / "dsxt-key.pem", NM["dns"], NM["ips"], "dsxt", days=10)
+    before = tls.ensure_cert(tmp_path, "dsxt", NM)            # an administrator: made again
+    assert before["made"] and before["renew"] is None
+    tls.make_cert(tmp_path / "dsxt-cert.pem", tmp_path / "dsxt-key.pem", NM["dns"], NM["ips"], "dsxt", days=10)
+    fp = tls.fingerprint_of((tmp_path / "dsxt-cert.pem").read_bytes())
+
+    def denied(*a, **k):                                      # Windows, for a user: Access is denied
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(tls, "make_cert", denied)
+    r = tls.ensure_cert(tmp_path, "dsxt", NM)
+    assert r["fingerprint"] == fp and not r["made"] and r["renew"].startswith("it ends")
+    r = tls.ensure_cert(tmp_path, "dsxt", {**NM, "ips": NM["ips"] + ["10.0.0.9"]})   # a new IP
+    assert r["fingerprint"] == fp and r["renew"] == "names not in it: 10.0.0.9"
+    ctx = tls.server_context(r)                                # and it is served
+    assert ctx is not None
+    (tmp_path / "dsxt-cert.pem").write_text("not a certificate", encoding="utf-8")   # nothing to serve: as before
+    with pytest.raises(PermissionError):
+        tls.ensure_cert(tmp_path, "dsxt", NM)
+    with pytest.raises(PermissionError):
+        tls.ensure_cert(tmp_path / "empty", "dsxt", NM)
+
+
+def test_renewal_reason():
+    end = dt.datetime(2027, 1, 31, tzinfo=dt.timezone.utc)
+    info = {"dns": ["pc", "localhost"], "ips": ["10.0.0.1"], "not_after": end}
+    now = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    assert tls.renewal_reason(info, ["pc"], ["10.0.0.1"], now) is None
+    assert tls.renewal_reason(info, ["pc", "pc.example.edu"], [], now) == "names not in it: pc.example.edu"
+    assert tls.renewal_reason(info, ["pc"], [], dt.datetime(2027, 1, 10, tzinfo=dt.timezone.utc)) == "it ends 2027-01-31"
+
+
 def test_a_persons_own_certificate_is_used_as_it_is(tmp_path):
     tls.make_cert(tmp_path / "cert.pem", tmp_path / "key.pem", ["other"], [], "it", days=10)
     r = tls.ensure_cert(tmp_path, "dsxt", NM)

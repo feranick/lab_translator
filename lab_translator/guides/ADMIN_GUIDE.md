@@ -177,10 +177,13 @@ ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub
 - **The address**: by default the PC's own name. If users' computers cannot reach the PC by that name (only by its IP,
   say), set the address they can reach under For users. The certificate is made again to include it (a new
   fingerprint: users pair again).
-- **The certificate** is self-signed, valid 820 days, in the facility folder's `tls`. It must be made again when it
-  is within 30 days of its end, or when the PC's name or IP address changes. Users cannot change the facility folder,
-  so do it as an administrator: the admin page, opened elevated (or over SSH) > For users > **Save** (the address as
-  it is) makes it again when needed. Users pair again afterwards: labt-client says the certificate changed.
+- **The certificate** is self-signed, valid 820 days, in the facility folder's `tls`. It should be made again within
+  30 days of its end, or when the PC's name or IP address changes. A user's session cannot do that (users cannot
+  change the facility folder), so it goes on serving the certificate as it is. That keeps working: labt-client checks
+  the certificate's fingerprint, not its dates or names. For users shows the end date, and says when the certificate
+  should be made again. Choose a moment that suits users: the admin page, opened elevated (or over SSH) > For users >
+  **Save** (the address as it is). Every user then pairs again with a new line: labt-client says the certificate
+  changed.
 - **Your own certificate**: put `cert.pem` and `key.pem` in the facility folder's `tls`, and the session serves them
   instead. They must list the names users reach the PC by.
 - **The firewall**: For users warns when no rule allows port `<port>`, when the rule does not cover the network the

@@ -248,17 +248,31 @@ def _extra_names(dns: list, ips: list, extra) -> None:
             dns.append(x)
 
 
+def renewal_reason(info: dict, dns, ips, now=None) -> str | None:
+    """Why a self-signed certificate should be made again: a name of this PC not in it, or its end within RENEW_DAYS
+    (None: it does not need to be). `info`: cert_info's."""
+    missing = [x for x in dns if x not in info["dns"]] + [x for x in ips if x not in info["ips"]]
+    if missing:
+        return "names not in it: " + ", ".join(missing)
+    if info["not_after"] - (now or _dt.datetime.now(_dt.timezone.utc)) < _dt.timedelta(days=RENEW_DAYS):
+        return f"it ends {info['not_after']:%Y-%m-%d}"
+    return None
+
+
 def ensure_cert(folder: Path, tool: str = "labt", nm: dict | None = None, extra=None) -> dict:
     """The certificate a server of this PC serves, in `folder`: the person's own (cert.pem + key.pem) when both are
     there, else the self-signed one, made (again) when missing, when a name of this PC is not in it, when it ends
-    within RENEW_DAYS, or when it cannot be read. {cert, key, own, made, made_because, fingerprint, dns, ips,
-    not_after}."""
+    within RENEW_DAYS, or when it cannot be read. {cert, key, own, made, made_because, renew, fingerprint, dns, ips,
+    not_after}. A certificate that should be made again but cannot be (the facility folder's tls\\ is read-only for
+    users: a user's session) goes on being served, with `renew` saying why: labt-client pins its fingerprint, not its
+    end nor its names, and a new one would make every user pair again. An administrator renews it (the admin page's
+    For users, Save). labt 2026.12.19.5; before, such a session could not start."""
     folder = Path(folder)
     own_c, own_k = folder / "cert.pem", folder / "key.pem"
     if own_c.exists() and own_k.exists():
         pem = own_c.read_bytes()
         info = cert_info(pem)
-        return {"cert": str(own_c), "key": str(own_k), "own": True, "made": False, "made_because": None,
+        return {"cert": str(own_c), "key": str(own_k), "own": True, "made": False, "made_because": None, "renew": None,
                 "fingerprint": fingerprint_of(pem), "dns": info.get("dns", []), "ips": info.get("ips", []),
                 "not_after": str(info.get("not_after") or "")}
     nm = nm or names()
@@ -266,27 +280,31 @@ def ensure_cert(folder: Path, tool: str = "labt", nm: dict | None = None, extra=
     _extra_names(dns, ips, extra)
     c, k = folder / f"{tool}-cert.pem", folder / f"{tool}-key.pem"
     why = None
+    readable = False
     if not have_cryptography():
         if not (c.exists() and k.exists()):
             raise RuntimeError("the 'cryptography' package is needed to make the session's certificate")
     elif c.exists() and k.exists():
         try:
             info = cert_info(c.read_bytes())
-            missing = [x for x in dns if x not in info["dns"]] + [x for x in ips if x not in info["ips"]]
-            left = info["not_after"] - _dt.datetime.now(_dt.timezone.utc)
-            if missing:
-                why = "names not in it: " + ", ".join(missing)
-            elif left < _dt.timedelta(days=RENEW_DAYS):
-                why = f"it ends {info['not_after']:%Y-%m-%d}"
+            k.read_bytes()
+            readable = True
+            why = renewal_reason(info, dns, ips)
         except Exception as exc:  # noqa: BLE001
             why = f"unreadable ({type(exc).__name__})"
     else:
         why = "none yet"
+    renew = None
     if why is not None:
-        make_cert(c, k, dns, ips, tool)
+        try:
+            make_cert(c, k, dns, ips, tool)
+        except OSError:
+            if not readable:                  # nothing to serve: the session cannot start, as before
+                raise
+            renew, why = why, None            # kept: see the docstring
     pem = c.read_bytes()
     info = cert_info(pem) or {"dns": dns, "ips": ips}
-    return {"cert": str(c), "key": str(k), "own": False, "made": why is not None, "made_because": why,
+    return {"cert": str(c), "key": str(k), "own": False, "made": why is not None, "made_because": why, "renew": renew,
             "fingerprint": fingerprint_of(pem), "dns": info.get("dns", dns), "ips": info.get("ips", ips),
             "not_after": str(info.get("not_after") or "")}
 

@@ -162,6 +162,29 @@ def test_the_address_users_reach_this_pc_at(local, fac):
     assert fac.address() is None and local.state()["for_users"]["host"] == tls.line_host()
 
 
+def test_for_users_says_when_the_certificate_should_be_made_again(local, fac, monkeypatch):
+    """labt 2026.12.19.5: a user's session serves a certificate it cannot renew; the page shows its end and says when
+    it should be made again, and Save makes it (a new fingerprint)."""
+    from lab_translator import tls
+    monkeypatch.setattr(tls, "firewall_status", lambda port, names, programs: None)
+    monkeypatch.setattr(tls, "firewall_rule_present", lambda port, names: None)
+    nm = tls.names()
+    d = fac.tls_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    tls.make_cert(d / "fake-cert.pem", d / "fake-key.pem", nm["dns"], nm["ips"], "fake")      # 820 days
+    fu = local.state()["for_users"]
+    assert fu["not_after"] and fu["renew"] == ""
+    tls.make_cert(d / "fake-cert.pem", d / "fake-key.pem", nm["dns"], nm["ips"], "fake", days=10)
+    old = tls.fingerprint_of((d / "fake-cert.pem").read_bytes())
+    local._for_users_cache = None
+    fu = local.state()["for_users"]
+    assert fu["renew"].startswith("it ends") and fu["fingerprint_full"] == old
+    r = local.act("set_address", {"address": ""})                     # Save, the address as it is
+    assert r["ok"] and "every user pairs again" in r["change"]
+    fu = local.state()["for_users"]
+    assert fu["renew"] == "" and fu["fingerprint_full"] != old
+
+
 def test_for_users_says_what_the_firewall_stops(local, fac, monkeypatch):
     """innot's tester (labt 2026.12.18.2): the rule was there, for domain and private networks, and the PC's network
     is Public: the page said nothing. It now says what stops users' chats, with the commands that fix it."""
