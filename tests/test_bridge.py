@@ -427,3 +427,48 @@ def test_an_installed_setup_on_the_path_connects_as_tool_mcp(tmp_path):
     assert not W.installed_on_path("other", py, path=on)                                 # not this tool's setup
     assert not W.installed_on_path("demot", tmp_path / "venv" / "bin" / "python", path=on)   # a pip install
     assert W.remote_command("demot", "demot_translator", py, True) == "demot-mcp"
+
+
+def test_client_seq_unique_when_clock_frozen_across_threads(served, monkeypatch):
+    """phnt 2026-12-22: on Windows, main thread (move_stage) and watchdog thread (status) in the same PID hit the same
+    time.time_ns() tick, generating identical cmd_<seq>.json / res_<seq>.json and swapping responses."""
+    _, c = served
+    monkeypatch.setattr(B.time, "time_ns", lambda: 1797951804000000000)
+    errors: list[Exception] = []
+    results: list[tuple[str, dict]] = []
+    lock = threading.Lock()
+
+    def worker(i: int):
+        try:
+            for j in range(10):
+                if (i + j) % 2 == 0:
+                    r = c.call("status", {"i": i, "j": j}, timeout_s=10)
+                    assert r["reading"] == 42.0 and r["args"] == {"i": i, "j": j}
+                    with lock:
+                        results.append(("status", r))
+                else:
+                    tag = f"t{i}_{j}"
+                    r = c.call("collect", {"title": tag}, timeout_s=10)
+                    assert r["collected"] == tag
+                    with lock:
+                        results.append(("collect", r))
+        except Exception as e:  # noqa: BLE001
+            with lock:
+                errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert not errors, errors
+    assert len(results) == 60
+
+
+def test_client_answer_rejects_mismatched_verb(tmp_path):
+    """Defense in depth: _answer refuses a response file whose verb disagrees with the caller's verb."""
+    c = B.Client("fakt", tmp_path)
+    p = tmp_path / "res_123.json"
+    B.store.write_json(p, {"protocol": 1, "seq": "123", "verb": "status", "ok": True, "result": {"reading": 1}})
+    with pytest.raises(B.BridgeError, match="answered 'status' for 'collect'"):
+        c._answer(p, "collect")

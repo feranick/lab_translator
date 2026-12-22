@@ -41,6 +41,7 @@ values are (instront C3, 2026-12-12: Force and Displacement looked live while fr
 """
 from __future__ import annotations
 
+import itertools
 import os
 import socket
 import threading
@@ -51,6 +52,9 @@ from pathlib import Path
 from typing import Callable
 
 from . import store
+
+_SEQ_LOCK = threading.Lock()
+_SEQ_COUNT = itertools.count(1)
 
 PROTOCOL = 1             # the file protocol's own version; a translator may pass its own (both sides the same)
 HEARTBEAT_S = 1.0
@@ -497,7 +501,9 @@ class Client:
 
     @staticmethod
     def _seq() -> str:
-        return f"{time.time_ns():020d}_{os.getpid()}"
+        with _SEQ_LOCK:
+            n = next(_SEQ_COUNT)
+        return f"{time.time_ns():020d}_{os.getpid()}_{n:06d}"
 
     def _answer(self, res_path: Path, verb: str) -> dict | None:
         if not res_path.exists():
@@ -509,6 +515,9 @@ class Client:
             res_path.unlink()
         except OSError:
             pass
+        got_verb = res.get("verb")
+        if got_verb and got_verb != verb:
+            raise BridgeError(f"the {self.tool} bridge answered {got_verb!r} for {verb!r} (seq {res.get('seq')})")
         if not res.get("ok"):
             err = BridgeError(f"the {self.tool} bridge refused or failed {verb}: {res.get('error')}")
             err.answer = {k: res.get(k) for k in ("error", "did", "trace", "seconds")}
